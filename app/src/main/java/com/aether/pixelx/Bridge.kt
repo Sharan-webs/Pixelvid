@@ -163,7 +163,7 @@ class Bridge(private val activity: MainActivity, private val webView: WebView) {
                 val conn = URL(url).openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.connectTimeout = 20000
-                conn.readTimeout = 120000
+                conn.readTimeout = 300000
                 conn.doOutput = true
                 val h = JSONObject(headersJson)
                 for (k in h.keys()) conn.setRequestProperty(k, h.getString(k))

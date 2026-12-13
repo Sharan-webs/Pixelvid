@@ -324,7 +324,7 @@ function makeStage(W, H, duration, withAudio) {
 
   function run(code) {
     if (typeof code !== "string" || !code.trim()) throw new Error("The scene was empty.");
-    if (code.length > 30000) throw new Error("The scene code was too long.");
+    if (code.length > 150000) throw new Error("The scene code was too long.");
     const bad = BLOCKED.exec(code);
     if (bad) throw new Error(`The scene used something that is not allowed (${bad[0].trim()}).`);
     let fn;
@@ -458,7 +458,7 @@ export async function renderVideo({ code, duration = 10, orientation = "portrait
   if (!videoSupported()) throw new Error("This phone cannot encode video. Update Android System WebView and try again.");
   await loadFont();
   const [W, H] = VIDEO_SIZES[orientation] || VIDEO_SIZES.portrait;
-  duration = Math.min(60, Math.max(4, duration));
+  duration = Math.min(180, Math.max(4, duration));
   const total = Math.round(duration * FPS);
   const report = (p, label) => onProgress && onProgress(Math.min(1, p), label);
 

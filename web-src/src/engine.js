@@ -458,7 +458,7 @@ export async function renderVideo({ code, duration = 10, orientation = "portrait
   if (!videoSupported()) throw new Error("This phone cannot encode video. Update Android System WebView and try again.");
   await loadFont();
   const [W, H] = VIDEO_SIZES[orientation] || VIDEO_SIZES.portrait;
-  duration = Math.min(20, Math.max(4, duration));
+  duration = Math.min(60, Math.max(4, duration));
   const total = Math.round(duration * FPS);
   const report = (p, label) => onProgress && onProgress(Math.min(1, p), label);
 

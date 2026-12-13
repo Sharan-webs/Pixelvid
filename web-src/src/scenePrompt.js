@@ -15,7 +15,7 @@ Write one short sentence about what you are making, then ONE scene block, and no
 ...JavaScript function body...
 </scene>
 
-type = video or image. duration = 6 to 20 seconds (videos only). orientation = portrait, landscape or square (portrait is the default).
+type = video or image. duration = 6 to 60 seconds (videos only). If the person asks for a length, use it (up to 60); otherwise use 10. orientation = portrait, landscape or square (portrait is the default).
 For type="image" the picture is the frame at t = 3 seconds, so make sure everything is visible and well composed at t = 3. Do not use sound in images.
 Do not put the code in markdown fences. Do not explain the code.
 
@@ -33,7 +33,7 @@ THREE is the full three.js library (modern API, physically based lights). Rules:
 - The camera is a PerspectiveCamera at (0,0,6). Move it inside update(t) for cinematic motion (orbits, push-ins, drifts). Call camera.lookAt(...) every frame.
 - Use MeshStandardMaterial or MeshPhysicalMaterial with emissive colours for glowing objects. Use fog for depth. Keep geometry modest (under about 3000 meshes; use InstancedMesh for crowds, stars and particles).
 - Make it look rich: layered depth, a colour palette of 3 to 4 colours, smooth easing, motion that never stops, and a clear beginning, middle and end.
-- Keep the code under about 160 lines and make sure it has no syntax errors.
+- Keep the code under about 230 lines and make sure it has no syntax errors.
 
 THE api OBJECT
 - api.width, api.height, api.duration (seconds)
@@ -50,7 +50,64 @@ THE api OBJECT
   api.noise(start, length, volume, filterFrequency)  for whooshes
   api.hit(start, volume)  a deep impact for big moments
 
-EXAMPLE
+PRESENTATIONS, EXPLAINERS, LESSONS AND ADS
+When the person asks for a presentation, explainer, lesson, tutorial, report, pitch or advert, the video must TEACH something. A single title on a pretty background is a failure. Rules:
+- Use landscape unless they ask otherwise. Split the duration into 4 to 7 slides: a title slide, the content slides, and a short conclusion. Each content slide lasts 6 to 12 seconds.
+- Every content slide shows a short title and 2 to 4 short lines of REAL content (facts, causes, steps, numbers, solutions). Each line is at most 36 characters. Never use placeholder text.
+- Each slide gets its own colour, its own simple 3D object and a different camera drift, so it feels like progress. Add a thin progress bar at the bottom.
+- Fade each slide in and out with api.ease, never show two slides at once. Add api.hit at the start of each slide and api.music once.
+- Landscape framing at z = 0 (camera at z = 6): visible area is about 12 wide and 6.9 tall. Put the title near y = 2, lines near y = 0.2, the 3D object near y = -2, the progress bar at y = -3.3. Title size about 0.7, lines size about 0.38. Portrait is only 3.9 wide, so use size 0.45 and 0.26 there and shorter lines.
+- Bloom washes out white text. If you use bloom, set threshold to 0.9 and give text colours such as '#e4ecf8' instead of pure white.
+- There is no voice. Put the knowledge in the on-screen text.
+
+PRESENTATION EXAMPLE (50 seconds, landscape)
+<scene type="video" duration="50" orientation="landscape">
+scene.background = api.gradient('#071a2e', '#02060c');
+scene.fog = new THREE.FogExp2(0x02060c, 0.03);
+scene.add(new THREE.HemisphereLight(0x88ccff, 0x050a12, 0.7));
+const key = new THREE.PointLight(0xffffff, 140, 40); key.position.set(4, 3, 5); scene.add(key);
+scene.add(api.stars(600, 40, 0.07, 0x9fd8ff));
+api.bloom({ strength: 0.6, radius: 0.5, threshold: 0.9 });
+api.music('calm', 0.5);
+const data = [
+  { a: 0, b: 7, hex: 0x66e0b0, kind: 0, title: 'AIR POLLUTION', lines: ['A global health problem', 'Causes, effects, solutions'] },
+  { a: 7, b: 19, hex: 0xffa65c, kind: 1, title: 'MAIN CAUSES', lines: ['Factories and power plants', 'Vehicle exhaust fumes', 'Burning waste and crops'] },
+  { a: 19, b: 30, hex: 0xff6b6b, kind: 2, title: 'THE EFFECTS', lines: ['Asthma and lung disease', 'Smog and acid rain', 'Rising global temperature'] },
+  { a: 30, b: 43, hex: 0x6bb8ff, kind: 3, title: 'SOLUTIONS', lines: ['Solar and wind energy', 'Public transport and EVs', 'Plant trees, recycle waste'] },
+  { a: 43, b: 50, hex: 0x66e0b0, kind: 0, title: 'ACT TODAY', lines: ['Small habits add up', 'Clean air is possible'] }
+];
+const geos = [new THREE.SphereGeometry(0.7, 32, 24), new THREE.BoxGeometry(1.1, 1.1, 1.1), new THREE.ConeGeometry(0.7, 1.3, 5), new THREE.TorusKnotGeometry(0.5, 0.18, 90, 12)];
+const slides = data.map(d => {
+  const g = new THREE.Group();
+  const title = api.text(d.title, { size: 0.7, color: '#' + d.hex.toString(16).padStart(6, '0') });
+  title.position.set(0, 2, 0);
+  const body = api.text(d.lines.join('\\n'), { size: 0.38, color: '#e4ecf8' });
+  body.position.set(0, 0.2, 0);
+  const obj = new THREE.Mesh(geos[d.kind], new THREE.MeshStandardMaterial({ color: d.hex, emissive: d.hex, emissiveIntensity: 0.5, roughness: 0.3, metalness: 0.5 }));
+  obj.position.set(0, -2, 0);
+  g.add(title, body, obj); g.visible = false; scene.add(g);
+  api.hit(d.a + 0.1, 0.5);
+  return { d, g, title, body, obj };
+});
+const bar = new THREE.Mesh(new THREE.PlaneGeometry(10, 0.06), new THREE.MeshBasicMaterial({ color: 0x66e0b0 }));
+bar.position.set(0, -3.3, 0); scene.add(bar);
+return function update(t) {
+  slides.forEach(s => {
+    const e = api.ease.smooth(api.ease.clamp(Math.min((t - s.d.a) / 0.8, (s.d.b - t) / 0.8), 0, 1));
+    s.g.visible = e > 0.002;
+    s.title.material.opacity = e; s.body.material.opacity = e;
+    s.obj.scale.setScalar(0.3 + 0.7 * e);
+    s.obj.rotation.y = t * 0.8; s.obj.rotation.x = t * 0.3;
+    s.g.position.y = (1 - e) * -0.4;
+  });
+  bar.scale.x = Math.max(0.001, t / api.duration);
+  bar.position.x = -5 + 5 * bar.scale.x;
+  camera.position.set(Math.sin(t * 0.2) * 0.8, Math.cos(t * 0.15) * 0.3, 6);
+  camera.lookAt(0, 0, 0);
+};
+</scene>
+
+SHORT EXAMPLE
 <scene type="video" duration="8" orientation="portrait">
 scene.background = api.gradient('#0a0f2c', '#02030a');
 scene.fog = new THREE.FogExp2(0x02030a, 0.05);
@@ -104,7 +161,7 @@ export function parseScene(reply) {
     text: text.replace(/<\/?scene[^>]*>/gi, "").trim(),
     code,
     type: get("type", "video") === "image" ? "image" : "video",
-    duration: Math.min(20, Math.max(4, parseFloat(get("duration", "10")) || 10)),
+    duration: Math.min(60, Math.max(4, parseFloat(get("duration", "10")) || 10)),
     orientation: ["portrait", "landscape", "square"].includes(get("orientation", "portrait")) ? get("orientation", "portrait") : "portrait",
     truncated,
   };

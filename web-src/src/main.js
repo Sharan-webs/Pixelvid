@@ -733,7 +733,7 @@ function buildHistory(chat, mode, text) {
 
 async function ask(convo) {
   const r = await complete(S.api, [{ role: "system", content: SYSTEM_PROMPT }, ...convo], {
-    maxTokens: 4096,
+    maxTokens: 8192,
     onError: (e) => db.logEvent(S.user.phone, "AI: " + e.message),
   });
   db.trackUsage(r.provider, r.tokens).catch(() => {});

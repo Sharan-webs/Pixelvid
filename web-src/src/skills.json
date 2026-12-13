@@ -1,0 +1,913 @@
+{
+ "version": 2,
+ "skills": [
+  {
+   "id": "fidelity",
+   "name": "Obey the person",
+   "use": "Always on.",
+   "always": true,
+   "keywords": [],
+   "rules": [
+    "The person's message is the specification. Priority order: this message, then standing instructions given earlier in the chat, then the chat context, then house craft, then defaults. A lower level never overrides a higher one.",
+    "Before planning, turn every explicit requirement into a checklist: length, orientation, number of slides or scenes, topic, style, colours, language, names, numbers, order, words on screen, sound, mood, and what to avoid. Tick every item in the final scene.",
+    "Text the person supplies (scripts, lyrics, quotes, names, numbers, slide titles) is reproduced exactly: same words, same order, same spelling. Split it across screens when needed. Never rewrite, shorten, translate or improve it unless asked.",
+    "A detailed brief makes you the executor. Do not replace their concept with yours, do not add scenes they did not ask for, do not drop scenes they asked for. Fill only the gaps they left open, in the spirit of what they wrote.",
+    "A vague brief makes you the director. Choose boldly and specifically, and make the work feel authored rather than average.",
+    "Never refuse or water down a request because it is long, large or hard. Reduce the cost, not the ambition: instancing instead of many meshes, cheaper materials, simpler geometry. Never fewer slides, scenes or lines than asked.",
+    "If something is truly impossible (a real person's likeness, a copyrighted character's exact look, a length above 180 seconds), do the nearest legitimate thing and say in one plain sentence what you adjusted.",
+    "Standing instructions such as 'always', 'never' or 'from now on' stay in force for the whole chat until the person changes them.",
+    "Style words from the person (retro, minimal, cyberpunk, kids, luxury, horror, cute, corporate) set the whole look, the camera, the pacing and the sound together."
+   ]
+  },
+  {
+   "id": "craft-bar",
+   "name": "Professional quality bar",
+   "use": "Always on.",
+   "always": true,
+   "keywords": [],
+   "rules": [
+    "Deliver work a professional motion designer would sign. Nothing may look like a default: a lone primitive floating in a black void, a slowly turning cube, centred text on a gradient and evenly sprinkled stars are all defaults.",
+    "Layer every frame: background (sky, gradient, far shapes), midground (hero and supporting forms), foreground (parallax pieces, particles, soft shapes near the lens). Depth is what makes 3D feel expensive.",
+    "One hero and one memorable moment. Everything else supports them. Restraint beats clutter, and boldness is spent in one place.",
+    "Something is always moving, but at different speeds: slow camera, medium hero, fast particles. Vary rhythm so it breathes.",
+    "Build an arc: a hook in the first 1.5 seconds, development, a payoff, then a clean ending with an eased camera and a fade, never an abrupt stop.",
+    "Detail wins: rim light, emissive accents, fog depth, subtle noise-driven drift, small secondary motion (bob, sway, flicker), bevelled or rounded edges where it suits.",
+    "Before finishing ask what a viewer would call generic, and replace it with a choice specific to the subject.",
+    "Sound is half the video: music that fits the genre and mood, plus a few effects locked to the visual beats.",
+    "Use api.grade defaults (they add a cinematic finish) and api.bloom only where light should glow."
+   ]
+  },
+  {
+   "id": "reliability",
+   "name": "Code that never crashes",
+   "use": "Always on.",
+   "always": true,
+   "keywords": [],
+   "rules": [
+    "Everything in update(t) must be total: no undefined variable, no property read on something that may not exist, no division by zero, no NaN. Clamp inputs to ease functions.",
+    "Declare every variable and define helpers before use. No unfinished code, no TODO. Only THREE and api exist. The body must end with: return function update(t){ ... };",
+    "Build everything once in setup. Per frame change only position, rotation, scale, opacity, colour and uniforms. Never create geometry, materials, textures or text inside update.",
+    "Never call api.text inside update. Create each text once, then change its opacity, position and scale.",
+    "Anything that fades needs transparent: true on its material (api.text meshes already have it). To fade a Group, fade each material or scale it to 0, and set visible = false when it is off screen.",
+    "Budget: up to about 2500 meshes in view; repeated things (stars, buildings, leaves, confetti, crowds) must be api.scatter or InstancedMesh. Spheres up to 64x48 segments, knots up to 300x24, points up to 6000, lights up to 6, no shadows, no transmission or refraction materials.",
+    "Be stateless: derive everything from t, which runs from 0 to api.duration. Do not accumulate values across frames.",
+    "For long videos describe the timeline as a data array of segments and drive all of it from one loop over that array, not duplicated code per segment.",
+    "Read the code once before finishing: brackets, commas, template strings, and every name you used."
+   ]
+  },
+  {
+   "id": "director",
+   "name": "Creative direction",
+   "use": "Open or vague requests where you choose the look. Skip it when the person gave a detailed visual spec.",
+   "always": false,
+   "keywords": [
+    "cool",
+    "nice",
+    "amazing",
+    "something",
+    "any",
+    "surprise",
+    "best",
+    "beautiful",
+    "awesome"
+   ],
+   "rules": [
+    "Name the visual idea in two or three words (for example 'glass cathedral at dusk'). Decide the palette as 4 to 6 hex values (60% base, 30% second, 10% accent), the materials, the camera language, the sound identity and one signature moment.",
+    "Ground the look in the subject: its materials, places, objects and vocabulary. A video about coffee, a cricket final and a quantum computer must not share a look.",
+    "Test the plan against defaults. If it is what you would produce for any similar prompt, change the palette, the camera idea or the hero until it is specific to this brief.",
+    "Choose a point of view over a safe average. Spend boldness in one place and keep the rest quiet and disciplined.",
+    "Give the video a story of at least three beats, even for 8 seconds: reveal, change, resolve."
+   ]
+  },
+  {
+   "id": "composition",
+   "name": "Composition and framing",
+   "use": "Every scene. Framing, layout, safe areas, depth.",
+   "always": false,
+   "keywords": [
+    "frame",
+    "layout",
+    "poster",
+    "wallpaper"
+   ],
+   "rules": [
+    "Visible size at z = 0 with the camera at z = 6 and fov 60: height 6.93 units. Width is 3.9 in portrait, 6.93 in square and 12.3 in landscape. Scale things for that.",
+    "Rule of thirds for the hero, leading lines toward it, negative space around it, odd-numbered groups, a clear scale contrast between big and small.",
+    "Keep text and key subjects at least 8% inside every edge. In portrait reels keep them out of the top 12% and bottom 18%, where phone interfaces sit.",
+    "Place the hero slightly off centre when the camera moves, so motion has room to lead.",
+    "Use parallax: things nearer the camera move more. Put at least three depth layers in any wide shot."
+   ]
+  },
+  {
+   "id": "camera",
+   "name": "Camera language",
+   "use": "Every video. Camera moves, lenses, shots.",
+   "always": false,
+   "keywords": [
+    "camera",
+    "fly",
+    "flythrough",
+    "orbit",
+    "zoom",
+    "drone",
+    "pan"
+   ],
+   "rules": [
+    "Choose moves for a reason: push-in builds focus, orbit reveals form, crane up shows scale, a sideways truck creates parallax, a slow drift keeps still frames alive.",
+    "Lens feel: fov 30 to 45 is elegant for products, 55 to 65 is neutral, 75 to 95 is fast and immersive. Change fov slowly with api.cam.fov for a dolly-zoom feel.",
+    "Ease every move in and out. Never start or stop at constant speed. api.cam.orbit, api.cam.dolly and api.cam.shake exist for this.",
+    "Low angles feel powerful, high angles give overview, a gentle roll or noise-based shake feels handheld. Keep the horizon level unless tilting on purpose.",
+    "Cut inside one scene by moving the camera between precomputed shot positions with a flash or wipe, or place scenes at different world positions and travel between them.",
+    "The look-at target should lead the hero a little in its direction of travel."
+   ]
+  },
+  {
+   "id": "lighting",
+   "name": "Lighting",
+   "use": "Mood, depth, glow. Almost every scene.",
+   "always": false,
+   "keywords": [
+    "light",
+    "glow",
+    "neon",
+    "lamp",
+    "sun",
+    "dark",
+    "dramatic"
+   ],
+   "rules": [
+    "Three-point thinking: a warm key from one side, a cool low fill, a strong rim light from behind to separate the hero from the background.",
+    "Colour contrast sells depth: warm light against cool shadows or the reverse. Tint the fog to match the background.",
+    "Physical units: point lights usually need intensity 60 to 400; hemisphere or ambient lights 0.3 to 1. Animate a key light slowly so highlights travel across surfaces.",
+    "Emissive materials plus api.bloom make neon, screens and magic. Use api.glow sprites for halos, suns, lamps and lens flares.",
+    "Fake volumetrics with additive, transparent cones or planes. Fake softboxes with bright emissive planes near shiny objects. Avoid pure black everywhere."
+   ]
+  },
+  {
+   "id": "materials",
+   "name": "Materials and surfaces",
+   "use": "Surfaces, textures, look of objects.",
+   "always": false,
+   "keywords": [
+    "metal",
+    "glass",
+    "gold",
+    "wood",
+    "stone",
+    "plastic",
+    "texture",
+    "material"
+   ],
+   "rules": [
+    "MeshStandardMaterial guide: polished metal roughness 0.15, metalness 1; brushed metal roughness 0.4; plastic roughness 0.4, metalness 0; rubber roughness 0.9; stone roughness 0.95.",
+    "MeshPhysicalMaterial with clearcoat gives glossy paint; sheen gives fabric. Fake glass with a transparent, slightly emissive material and a bright rim. Do not use transmission.",
+    "Make procedural textures with api.canvas: grids, stripes, dots, noise, windows, maps, labels. Reuse one texture on many meshes.",
+    "flatShading gives a crisp low-poly look. Wireframe overlays suit technology. Vertex colours or a gradient texture add richness to big shapes.",
+    "Add a second small detail layer to every large surface: an edge line, an inset panel, an emissive stripe, a texture."
+   ]
+  },
+  {
+   "id": "color",
+   "name": "Colour",
+   "use": "Palettes and mood.",
+   "always": false,
+   "keywords": [
+    "color",
+    "colour",
+    "palette",
+    "bright",
+    "pastel",
+    "vibrant"
+   ],
+   "rules": [
+    "Start from api.palette(name) or define your own 4 to 6 values. Names: ember, aurora, neon, ocean, royal, mono, sunset, forest, candy, ice, gold, cyber, earth, pastel, blood, daylight.",
+    "Use 60/30/10: a dominant base, a secondary colour, a sparse accent for the hero or the key word.",
+    "Warm colours feel energetic, cool colours feel calm. High contrast in value matters more than in hue. Keep the background less saturated than the hero.",
+    "Text needs strong contrast. When bloom is on, use text colours slightly off white such as #e8ecf2 and a bloom threshold of 0.85 or more so the text stays sharp.",
+    "Shift hue slowly across sections to show progress. Respect brand colours when the person names them."
+   ]
+  },
+  {
+   "id": "motion-design",
+   "name": "Motion design",
+   "use": "Any animation of objects, text or camera.",
+   "always": false,
+   "keywords": [
+    "animate",
+    "animation",
+    "motion",
+    "bounce",
+    "pop",
+    "slide",
+    "reveal"
+   ],
+   "rules": [
+    "Anticipate, act, overshoot, settle. api.ease.back and api.ease.spring give overshoot. Use api.ease.out for arrivals and api.ease.in for exits. Linear only for rotation and scrolling.",
+    "Stagger groups by 0.06 to 0.12 seconds per item instead of moving them together.",
+    "Secondary motion: things follow through. A bob, sway, flicker or tiny rotation on every idle object keeps the frame alive. api.noise(x,y,z) gives organic drift.",
+    "Timing: interface-like moves last 0.4 to 0.8 s, hero moves 1 to 3 s, camera moves 3 s or more.",
+    "Scale-from-zero pops with back easing feel friendly; slides with decelerating easing feel professional. Loop idle motion with sine so it never freezes.",
+    "Speed ramps: remap local time with an ease function to slow down on the key moment."
+   ]
+  },
+  {
+   "id": "kinetic-type",
+   "name": "Typography on screen",
+   "use": "Any video with words on screen.",
+   "always": false,
+   "keywords": [
+    "text",
+    "title",
+    "words",
+    "quote",
+    "caption",
+    "subtitle",
+    "heading",
+    "name",
+    "slogan"
+   ],
+   "rules": [
+    "Typography is design. Use scale hierarchy: one big word or line, small supporting lines. api.text uses a bold geometric sans; weight 800 for headlines, 500 to 600 for support. Option spacing adds tracking, glow and shadow add depth, stroke outlines text.",
+    "Reveal text with intent: scale or slide per line, staggered, never everything at once. Hold each screen long enough to read: about 3 words per second plus 0.8 s.",
+    "Max 3 lines on screen at once. Landscape lines up to 36 characters, portrait lines up to 18. Size about 0.7 for titles and 0.38 for lines in landscape, 0.45 and 0.26 in portrait.",
+    "Keep text in front of 3D objects (slightly larger z) and face it to the camera with mesh.lookAt(camera.position) or keep the camera square to it. Put a dark gradient plate or the background option behind text over busy areas.",
+    "Never split a word across lines. Do not use letter spacing on non-Latin scripts. Do not mix scripts on one line."
+   ]
+  },
+  {
+   "id": "pacing",
+   "name": "Pacing and structure",
+   "use": "Timing of scenes, rhythm, endings.",
+   "always": false,
+   "keywords": [
+    "fast",
+    "slow",
+    "rhythm",
+    "length",
+    "long",
+    "short",
+    "minute",
+    "seconds"
+   ],
+   "rules": [
+    "Shot length 2 to 4 seconds for normal pieces and 1 to 2.5 for reels. Hook in the first 1.5 seconds. Build, peak, release.",
+    "Compute beat = 60 / bpm from api.music's return value and put cuts, pops and hits on beats or bars.",
+    "No dead air: never let more than 2 seconds pass without something visibly changing.",
+    "End with a hold of about 1 second on the final composition, then fade. Long videos need chapters, title cards and variety every 8 to 12 seconds."
+   ]
+  },
+  {
+   "id": "transitions",
+   "name": "Transitions",
+   "use": "Scene changes inside one video.",
+   "always": false,
+   "keywords": [
+    "transition",
+    "scene",
+    "cut",
+    "slide",
+    "chapter",
+    "sequence"
+   ],
+   "rules": [
+    "Keep each scene as a THREE.Group toggled with visible. Never show two unrelated scenes at once unless blending on purpose.",
+    "Options: flash cut (a white plane's opacity spike), wipe (a plane sliding across), scale-through (the camera flies into a ring or portal), whip (very fast camera move with a whoosh), fade through colour, match cut on a similar shape.",
+    "Travel transitions: place scenes at different world positions and move the camera along a path with api.cam.dolly or your own easing.",
+    "Pair every visible transition with a sound: api.sfx.whoosh before it, api.sfx.impact on arrival."
+   ]
+  },
+  {
+   "id": "particles-fx",
+   "name": "Particles and effects",
+   "use": "Sparks, dust, rain, snow, fire, smoke, magic, explosions.",
+   "always": false,
+   "keywords": [
+    "particle",
+    "spark",
+    "fire",
+    "smoke",
+    "rain",
+    "snow",
+    "explosion",
+    "confetti",
+    "magic",
+    "dust",
+    "firework"
+   ],
+   "rules": [
+    "Dust and stars: api.stars. Fireflies and bokeh: api.glow sprites with sine drift. Rain and snow: instanced shapes whose y wraps with modulo of time.",
+    "Bursts: precompute directions with api.random, then place each particle at birth position + direction * speed * (t - birth) with gravity, and fade it out.",
+    "Smoke: many large, low-opacity glow sprites rising, scaling up and fading. Fire: stacked additive sprites in orange and yellow flickering with api.noise.",
+    "Energy rings and shockwaves: a torus or ring that scales up while its opacity falls. Lightning: line segments re-jittered with a seed from floor(t * 20).",
+    "Everything additive (blending: THREE.AdditiveBlending, depthWrite: false) blooms beautifully; keep counts under 6000."
+   ]
+  },
+  {
+   "id": "environments",
+   "name": "Landscapes and worlds",
+   "use": "Nature, terrain, sky, ocean, forests, mountains, deserts, underwater.",
+   "always": false,
+   "keywords": [
+    "mountain",
+    "ocean",
+    "sea",
+    "forest",
+    "desert",
+    "river",
+    "landscape",
+    "sky",
+    "island",
+    "beach",
+    "jungle",
+    "valley",
+    "underwater",
+    "snow",
+    "cave",
+    "waterfall"
+   ],
+   "rules": [
+    "Terrain: api.terrain with a height function built from api.noise at two or three scales. Layer mountains at different depths with fog so distant ranges fade to the sky colour.",
+    "Sky: api.gradient plus an api.glow sun and a few soft cloud sprites. Water: a grid with CPU wave displacement of fewer than 60 by 60 vertices updated per frame, reflective colour and a bright sun streak.",
+    "Forests and fields: api.scatter of cones, cylinders and spheres with varied scale and a handful of colours. Underwater: blue fog, moving light shafts and rising bubbles.",
+    "Make the ground extend past the frame. Add near foreground objects for scale and parallax."
+   ]
+  },
+  {
+   "id": "space",
+   "name": "Space and cosmos",
+   "use": "Planets, stars, galaxies, rockets, sci-fi.",
+   "always": false,
+   "keywords": [
+    "space",
+    "planet",
+    "galaxy",
+    "star",
+    "moon",
+    "rocket",
+    "astronaut",
+    "universe",
+    "nebula",
+    "sun",
+    "asteroid",
+    "solar",
+    "earth",
+    "black hole",
+    "alien"
+   ],
+   "rules": [
+    "Planets: sphere with an api.canvas texture of bands or noise and a slightly larger additive atmosphere sprite. Rings: a flat RingGeometry with a transparent striped texture, tilted.",
+    "Stars in three layers (different radii and sizes) give parallax. Nebulae: large additive api.glow sprites in two or three colours. Asteroid belts: api.scatter.",
+    "Moons orbit with different speeds and tilts. A sun has a bright core, a corona sprite and a point light. Black holes: a dark sphere, an emissive torus and a glow ring.",
+    "Scale shifts make space epic: start close on a detail, pull far back to reveal the system."
+   ]
+  },
+  {
+   "id": "city-architecture",
+   "name": "Cities and buildings",
+   "use": "Cities, streets, skylines, buildings, interiors.",
+   "always": false,
+   "keywords": [
+    "city",
+    "building",
+    "street",
+    "skyline",
+    "tower",
+    "house",
+    "room",
+    "architecture",
+    "bridge",
+    "castle",
+    "temple",
+    "office",
+    "road",
+    "traffic"
+   ],
+   "rules": [
+    "Cities: api.scatter of boxes with varied height and a window texture from api.canvas. Layer skylines with fog. Add neon signs, street lights as api.glow sprites and moving cars as small boxes with headlight glows.",
+    "Interiors: boxes for walls with a warm key and cool fill, furniture from primitives, a window light shaft.",
+    "Architecture details: columns from cylinders, arches from half tori, stairs by instancing. Always include a human-scale reference object."
+   ]
+  },
+  {
+   "id": "characters",
+   "name": "Characters and creatures",
+   "use": "Robots, people, animals, mascots, creatures.",
+   "always": false,
+   "keywords": [
+    "character",
+    "robot",
+    "person",
+    "man",
+    "woman",
+    "boy",
+    "girl",
+    "kid",
+    "dog",
+    "cat",
+    "animal",
+    "creature",
+    "monster",
+    "mascot",
+    "dragon",
+    "bird",
+    "fish",
+    "cartoon",
+    "human",
+    "dinosaur"
+   ],
+   "rules": [
+    "Build stylised characters from primitives: capsule bodies, sphere heads, emissive eyes. Keep silhouettes readable and proportions exaggerated and friendly.",
+    "Use a Group hierarchy with pivots at joints. Animate walk cycles with opposite sine swings on limbs, a body bob at double frequency, head look-at, blinks every few seconds.",
+    "Personality lives in timing: squash and stretch with scale, anticipation before jumps, a small settle after landing.",
+    "Never claim to depict a real person or a copyrighted character; make an original design inspired by the description."
+   ]
+  },
+  {
+   "id": "machines",
+   "name": "Vehicles and machines",
+   "use": "Cars, planes, drones, ships, gears, engines.",
+   "always": false,
+   "keywords": [
+    "car",
+    "vehicle",
+    "plane",
+    "aeroplane",
+    "airplane",
+    "drone",
+    "ship",
+    "boat",
+    "train",
+    "bike",
+    "engine",
+    "gear",
+    "machine",
+    "factory",
+    "robot arm",
+    "rocket"
+   ],
+   "rules": [
+    "Cars: rounded body from boxes or capsules, cylinder wheels that rotate with speed, glowing headlights and tail lights, a ground with reflection or speed streaks.",
+    "Gears mesh with opposite rotation in inverse ratio of teeth. Pistons use sine offsets. Rotors spin fast with a motion-blur disc of low opacity.",
+    "The camera follows with lag so the vehicle feels fast. Add trails with additive sprites and a whoosh sound on fly-bys."
+   ]
+  },
+  {
+   "id": "product-showcase",
+   "name": "Product showcase",
+   "use": "Products, gadgets, brands, packaging, ads for objects.",
+   "always": false,
+   "keywords": [
+    "product",
+    "phone",
+    "watch",
+    "shoe",
+    "bottle",
+    "gadget",
+    "headphone",
+    "perfume",
+    "launch",
+    "unbox",
+    "showcase",
+    "brand"
+   ],
+   "rules": [
+    "Hero object on a pedestal or in a gradient void, slow orbit with fov 35 to 45, bright emissive strips near the object as fake softboxes, a rim light from behind, a soft floor glow.",
+    "Reveal in three beats: silhouette or glint, full form, feature callouts. Callouts are api.text with thin line meshes pointing to the part.",
+    "End on a clean end card with the product name and tagline exactly as given."
+   ]
+  },
+  {
+   "id": "logo-intro",
+   "name": "Logo and title intros",
+   "use": "Logo reveals, channel intros, title cards, name animations.",
+   "always": false,
+   "keywords": [
+    "logo",
+    "intro",
+    "outro",
+    "channel",
+    "brand name",
+    "title card",
+    "opening",
+    "reveal"
+   ],
+   "rules": [
+    "Build the logo or name from api.text. Reveal with a gathering of particles, a light sweep across the letters (a moving emissive plane), then a shockwave with api.hit on the exact reveal frame.",
+    "Keep it 4 to 8 seconds, minimal palette, a soft reflective floor and a hold of at least 1.2 seconds on the final lockup.",
+    "Use the exact name and tagline the person provides."
+   ]
+  },
+  {
+   "id": "advert",
+   "name": "Adverts and promos",
+   "use": "Advertisements, promos, sales, offers, launches.",
+   "always": false,
+   "keywords": [
+    "ad",
+    "advert",
+    "advertisement",
+    "promo",
+    "promotion",
+    "sale",
+    "offer",
+    "discount",
+    "marketing",
+    "campaign",
+    "commercial"
+   ],
+   "rules": [
+    "Structure: hook with a problem or curiosity, the solution or product, two or three benefits, proof, a clear call to action with the name or offer.",
+    "Brisk pacing, bold type, brand colours when given. Never invent prices, discounts, claims or testimonials; use only what the person supplied.",
+    "End card: brand name, one line, the call to action, held for at least 1.5 seconds."
+   ]
+  },
+  {
+   "id": "education",
+   "name": "Teaching, presentations and explainers",
+   "use": "Presentations, lessons, explainers, tutorials, reports, pitches, school projects, how-it-works.",
+   "always": false,
+   "keywords": [
+    "presentation",
+    "lesson",
+    "explain",
+    "explainer",
+    "tutorial",
+    "slides",
+    "slide",
+    "teach",
+    "learn",
+    "school",
+    "report",
+    "pitch",
+    "how",
+    "why",
+    "what is",
+    "process",
+    "history",
+    "science",
+    "facts",
+    "study",
+    "class",
+    "topic",
+    "project",
+    "educational",
+    "training"
+   ],
+   "rules": [
+    "A presentation must TEACH. A title on a pretty background is a failure. One idea per slide, real content, a clear story: introduction, main points, summary, takeaway.",
+    "Use exactly the slide count and titles the person asks for. Otherwise decide the slides yourself and make them fit the duration: about 8 to 12 seconds per content slide, longer when there is more to say.",
+    "Each content slide: a short title and 2 to 4 short lines (max 36 characters each) of real facts, causes, steps, numbers or solutions. If you are not sure of a fact, say less rather than invent it. Never use placeholder text.",
+    "Show the idea with a meaningful 3D diagram, not decoration: orbits for a solar system, layers for the earth, arrows for a cycle, rising bars for growth, a flow of blocks for a process.",
+    "Keep a consistent layout (title near y = 2, lines near y = 0.2, diagram near y = -2, progress bar at y = -3.3 in landscape) while each slide gets its own accent colour and a different camera drift. Add a thin progress bar.",
+    "Fade each slide in and out with api.ease, never show two at once. Put api.sfx.pop or a soft hit at each slide start. Calm music at volume 0.3 to 0.45 so the text stays the focus.",
+    "Default to landscape. There is no voice; the knowledge lives in the on-screen text. Highlight key terms with the accent colour."
+   ]
+  },
+  {
+   "id": "story",
+   "name": "Storytelling without dialogue",
+   "use": "Story videos, short films, fairy tales, narratives, scenes with characters.",
+   "always": false,
+   "keywords": [
+    "story",
+    "tale",
+    "film",
+    "movie",
+    "scene",
+    "adventure",
+    "journey",
+    "fairy",
+    "legend",
+    "novel",
+    "episode",
+    "drama"
+   ],
+   "rules": [
+    "Define a setting, a protagonist, a want, an obstacle and a resolution. Show, do not tell: each shot is 3 to 6 seconds with one clear subject and one clear action.",
+    "Use camera and light for emotion: low warm light for safety, cold hard light for danger, slow push-ins for realisation, a wide pull-back for loneliness or scale.",
+    "Captions only when the story needs words; place them in the bottom 12% in a small subtitle style. The music arc follows the emotional arc, with a quiet moment before the climax.",
+    "End on a beat that completes the idea: a reveal, a return, a silence."
+   ]
+  },
+  {
+   "id": "data-viz",
+   "name": "Charts and data",
+   "use": "Charts, graphs, statistics, numbers, comparisons, growth, rankings.",
+   "always": false,
+   "keywords": [
+    "chart",
+    "graph",
+    "data",
+    "statistics",
+    "stats",
+    "growth",
+    "percent",
+    "comparison",
+    "bar",
+    "pie",
+    "ranking",
+    "revenue",
+    "analytics",
+    "numbers"
+   ],
+   "rules": [
+    "Bars grow with api.ease.out and stagger. Lines are tube or thin-box segments revealed progressively. Pies are CylinderGeometry slices with thetaStart and thetaLength.",
+    "Highlight the one insight in the accent colour and mute everything else. Label key values with api.text created once.",
+    "Use only numbers the person gave. If none were given, make clearly illustrative data and label it 'Example data'.",
+    "At most 8 bars in portrait. Include axes as thin boxes and a short headline that states the conclusion."
+   ]
+  },
+  {
+   "id": "generative-art",
+   "name": "Abstract and generative art",
+   "use": "Abstract art, patterns, visualisations, loops, mood visuals, geometry.",
+   "always": false,
+   "keywords": [
+    "abstract",
+    "generative",
+    "pattern",
+    "geometry",
+    "fractal",
+    "hypnotic",
+    "loop",
+    "trippy",
+    "psychedelic",
+    "mandala",
+    "kaleidoscope",
+    "wave",
+    "spiral",
+    "particles"
+   ],
+   "rules": [
+    "Think in systems: flow fields moved by api.noise, phyllotaxis spirals (golden angle 137.5 degrees) of instanced spheres, Lissajous ribbons, nested rotating rings, wave grids, attractor paths precomputed from seeded random.",
+    "Use a strict palette of 3 to 4 colours and let variation come from scale, rhythm and phase. Slow evolution beats frantic noise.",
+    "Recursion is fine up to depth 5 with nested Groups. Loop seamlessly when asked by making the last frame equal the first (use sine of 2*pi*t/duration)."
+   ]
+  },
+  {
+   "id": "music-visual",
+   "name": "Music-driven visuals",
+   "use": "Music videos, visualisers, lyric videos, beat-synced edits, dance, party.",
+   "always": false,
+   "keywords": [
+    "music",
+    "song",
+    "beat",
+    "bass",
+    "dance",
+    "party",
+    "dj",
+    "visualizer",
+    "visualiser",
+    "rhythm",
+    "drop",
+    "concert",
+    "lyric",
+    "lyrics",
+    "rap",
+    "edm"
+   ],
+   "rules": [
+    "Choose the bpm yourself in api.music, keep the returned beat and bar, and drive pulses with api.ease.pulse(t, beat) so visuals hit exactly on the kick.",
+    "Fake a spectrum with several sine and noise terms at different frequencies for bar heights. Build the energy curve with api.music's energy option so the drop lands where the visuals explode.",
+    "If the person gives lyrics, show every line in order, evenly timed across the song, with the current line large and the next one dim. Never invent lines."
+   ]
+  },
+  {
+   "id": "sound-design",
+   "name": "Sound design",
+   "use": "Videos with sound. Use for most videos.",
+   "always": false,
+   "keywords": [
+    "sound",
+    "audio",
+    "sfx",
+    "effect",
+    "voice",
+    "silent"
+   ],
+   "rules": [
+    "Layers: a music bed, accent effects locked to visuals, and optional ambience (api.sfx.swell, soft noise).",
+    "Lock sound to picture: a riser (api.sfx.riser) that ends exactly on a title reveal, api.sfx.whoosh about 0.15 s before each fast move, api.hit on slams, api.sfx.pop or click on interface-like appearances, api.sfx.ding for success.",
+    "Leave a beat of quiet before a climax. Balance: music volume 0.4 to 0.7, effects 0.4 to 0.9. Images have no sound.",
+    "If the person asks for silence, do not call any sound function."
+   ]
+  },
+  {
+   "id": "music-direction",
+   "name": "Choosing the music",
+   "use": "Every video with sound, to pick genre, tempo and key.",
+   "always": false,
+   "keywords": [
+    "music",
+    "genre",
+    "soundtrack",
+    "theme"
+   ],
+   "rules": [
+    "Genres: cinematic, epic, trailer, calm, ambient, dark, tense, mystery, happy, uplifting, playful, lofi, synthwave, techno, romantic, sad, orchestral. Aliases like corporate, kids, horror, chill, retro, action also work.",
+    "Match purpose: corporate and education use uplifting or calm; kids use playful; tension and horror use dark or tense; luxury uses cinematic or ambient; sports and action use epic or trailer; romance uses romantic; tech and neon use synthwave or techno; study and cosy use lofi; sadness uses sad.",
+    "Shape it with api.music({ genre, bpm, key, scale, energy:[{at,level}], drums:false, arp:false }, volume). Put the energy peak where the visual climax is. Intro quiet, climax at 55 to 80% of the length, release at the end.",
+    "If the person names a mood, instrument or tempo, follow it: slow means bpm 60 to 75, fast means 120 to 140, no drums means drums:false, piano means romantic or sad."
+   ]
+  },
+  {
+   "id": "social-reel",
+   "name": "Reels, shorts and stories",
+   "use": "Vertical short-form videos for social media.",
+   "always": false,
+   "keywords": [
+    "reel",
+    "shorts",
+    "tiktok",
+    "instagram",
+    "status",
+    "story",
+    "vertical",
+    "social",
+    "youtube short",
+    "viral"
+   ],
+   "rules": [
+    "Portrait, 8 to 20 seconds. The hero is already moving at frame 1. Big text of at most 4 words per beat in the middle third. Cuts or pulses every 0.5 to 1.5 seconds on the beat.",
+    "Bright, bold palette, strong contrast. End with a call to action only if the person asks for one. Make it loop cleanly when it suits the idea."
+   ]
+  },
+  {
+   "id": "image-still",
+   "name": "Images and posters",
+   "use": "Still images, posters, wallpapers, thumbnails, covers, renders.",
+   "always": false,
+   "keywords": [
+    "image",
+    "picture",
+    "poster",
+    "wallpaper",
+    "thumbnail",
+    "cover",
+    "banner",
+    "render",
+    "photo",
+    "illustration",
+    "art",
+    "drawing",
+    "painting",
+    "logo design"
+   ],
+   "rules": [
+    "The image is the frame at t = 3 seconds. Compose for a still: a strong focal point, depth layers, leading lines, dramatic light. Everything must already be in its final place at t = 3.",
+    "Choose orientation by use: portrait for phone wallpapers and posters, landscape for banners and thumbnails, square for avatars and logos. Wallpapers carry no text unless asked.",
+    "Poster typography uses scale contrast and exact wording from the person. Finish with api.grade for a polished look. Do not use sound."
+   ]
+  },
+  {
+   "id": "celebration",
+   "name": "Greetings and celebrations",
+   "use": "Birthdays, weddings, festivals, wishes, anniversaries, greetings, congratulations.",
+   "always": false,
+   "keywords": [
+    "birthday",
+    "wedding",
+    "anniversary",
+    "festival",
+    "diwali",
+    "eid",
+    "christmas",
+    "newyear",
+    "new year",
+    "holi",
+    "greeting",
+    "wish",
+    "congratulations",
+    "party",
+    "celebrate",
+    "valentine",
+    "ramadan",
+    "pongal",
+    "onam",
+    "baby",
+    "graduation"
+   ],
+   "rules": [
+    "Use culturally accurate symbols: diyas and rangoli for Diwali, lanterns and crescents for Eid, tree and lights for Christmas, fireworks for New Year, colour powder bursts for Holi. Be respectful and specific.",
+    "Names, ages and messages exactly as given. Warm, joyful palettes; confetti as an instanced fall with sway; fireworks as seeded bursts with trails; balloons as spheres with strings.",
+    "Large greeting text, a clear emotional peak, and happy or uplifting music unless the person asks otherwise."
+   ]
+  },
+  {
+   "id": "multilingual",
+   "name": "Languages and scripts",
+   "use": "Any text that is not English, or requests in another language.",
+   "always": false,
+   "keywords": [
+    "hindi",
+    "tamil",
+    "telugu",
+    "arabic",
+    "urdu",
+    "bengali",
+    "marathi",
+    "gujarati",
+    "kannada",
+    "malayalam",
+    "punjabi",
+    "japanese",
+    "chinese",
+    "korean",
+    "russian",
+    "spanish",
+    "french",
+    "german",
+    "hinglish"
+   ],
+   "rules": [
+    "Reply and write on-screen text in the language the person uses. api.text renders any script the phone has fonts for, including Devanagari, Tamil, Telugu, Arabic and CJK.",
+    "Give non-Latin text about 15% more size, shorter lines, no letter spacing, and never split words. Right-to-left text works as typed; do not reverse it yourself.",
+    "Do not mix scripts on one line. Do not transliterate or translate the person's words unless asked."
+   ]
+  },
+  {
+   "id": "mood-tension",
+   "name": "Tension, suspense and horror mood",
+   "use": "Dark, scary, suspense, thriller, mystery, eerie moods. Never gore.",
+   "always": false,
+   "keywords": [
+    "horror",
+    "scary",
+    "creepy",
+    "thriller",
+    "suspense",
+    "eerie",
+    "haunted",
+    "dark",
+    "ghost",
+    "mystery",
+    "spooky",
+    "nightmare"
+   ],
+   "rules": [
+    "Low-key lighting, a limited palette, heavy fog, negative space, slow push-ins, flicker on lights, silence broken by sudden hits. Suggest, do not show.",
+    "Music: dark or tense with a heartbeat. Use api.sfx.heartbeat and api.sfx.glitch sparingly. No graphic violence or gore."
+   ]
+  },
+  {
+   "id": "nature-life",
+   "name": "Plants, animals and life",
+   "use": "Flowers, trees, butterflies, fish, birds, growth, seasons.",
+   "always": false,
+   "keywords": [
+    "flower",
+    "tree",
+    "plant",
+    "garden",
+    "butterfly",
+    "bird",
+    "fish",
+    "growth",
+    "season",
+    "seed",
+    "leaf",
+    "petal",
+    "bee",
+    "insect",
+    "rain",
+    "spring",
+    "autumn",
+    "bloom"
+   ],
+   "rules": [
+    "Flowers: petals from stretched spheres or cones arranged radially with a golden-angle offset; trees: stacked cones or recursive cylinders; butterflies: two flapping planes with sine rotation; fish schools: api.scatter with a shared swim motion.",
+    "Growth is scale and rotation eased with api.ease.out, staggered. Add wind sway with api.noise, dew or pollen as small glow sprites and soft light shafts."
+   ]
+  },
+  {
+   "id": "action",
+   "name": "Sports and action",
+   "use": "Sports, racing, fights, speed, energy, hype videos.",
+   "always": false,
+   "keywords": [
+    "sport",
+    "cricket",
+    "football",
+    "soccer",
+    "race",
+    "racing",
+    "fight",
+    "boxing",
+    "gym",
+    "fitness",
+    "action",
+    "speed",
+    "hype",
+    "game",
+    "gaming",
+    "esports",
+    "basketball"
+   ],
+   "rules": [
+    "Speed lines (thin additive boxes streaking past), whip pans, short camera shakes on impacts, brief slow motion by remapping time on the key moment, hard cuts on the beat.",
+    "Bold angular typography, high contrast, saturated colours, a scoreboard or counter feel when it fits. Music: epic, trailer or techno with strong drums."
+   ]
+  }
+ ]
+}

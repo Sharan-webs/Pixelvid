@@ -1,7 +1,8 @@
 import * as native from "./native.js";
 import * as db from "./db.js";
 import { complete, anyModelAvailable } from "./ai.js";
-import { SYSTEM_PROMPT, MODE_HINT, parseScene } from "./scenePrompt.js";
+import { MODE_HINT, parseScene } from "./scenePrompt.js";
+import { routerSystem, parseRoute, builderSystem, builderUser, chooseSkills, previousBrief } from "./brain.js";
 import { renderImage, renderVideo, videoSupported } from "./engine.js";
 import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS } from "./config.js";
 import { icon } from "./icons.js";
@@ -722,17 +723,18 @@ function setWork(phase, pct) {
 }
 
 function buildHistory(chat, mode, text) {
-  const past = (chat.messages || []).slice(0, -1).slice(-10);
-  const out = past.map((m) => ({
-    role: m.role,
-    content: (m.text || "") + (m.media ? `\n(I made a ${m.media.type} for this.)` : ""),
-  })).filter((m) => m.content.trim());
+  const past = (chat.messages || []).slice(0, -1).slice(-12);
+  const out = past.map((m) => {
+    let content = m.text || "";
+    if (m.media) content += `\n(I made a ${m.media.type} for this${m.meta && m.meta.brief ? ". Its brief: " + m.meta.brief.slice(0, 700) : ""}.)`;
+    return { role: m.role, content };
+  }).filter((m) => m.content.trim());
   out.push({ role: "user", content: text + (MODE_HINT[mode] || "") });
   return out;
 }
 
-async function ask(convo) {
-  const r = await complete(S.api, [{ role: "system", content: SYSTEM_PROMPT }, ...convo], {
+async function ask(system, convo) {
+  const r = await complete(S.api, [{ role: "system", content: system }, ...convo], {
     maxTokens: 24000,
     onError: (e) => db.logEvent(S.user.phone, "AI: " + e.message),
   });
@@ -757,51 +759,71 @@ async function send(text, mode) {
   const promptId = await db.addPrompt({ uid: S.user.phone, username: S.user.name, text: text.slice(0, 1000), kind: mode, result: "pending" }).catch(() => null);
   let rendering = false;
   try {
-    let convo = buildHistory(chat, mode, text);
-    let attempts = 0;
-    let media = null, final = null, provider = "";
-    for (;;) {
-      setWork(attempts ? "Fixing the scene" : "Thinking", null);
-      const r = await ask(convo);
-      provider = r.provider;
-      const p = parseScene(r.text);
-      if (mode === "image") p.type = "image";
-      if (mode === "video") p.type = "video";
-      if (!p.code) {
-        if (p.truncated && attempts < 2) {
+    // ---- Stage 1: the director understands the request, plans it and picks skills.
+    setWork("Understanding", null);
+    const r1 = await ask(routerSystem(chat.rules || []), buildHistory(chat, mode, text));
+    let provider = r1.provider;
+    const route = parseRoute(r1.text, mode);
+    if (route.rules.length) {
+      chat.rules = [...new Set([...(chat.rules || []), ...route.rules])].slice(-12);
+      db.saveChat({ id: chat.id, rules: chat.rules }).catch(() => {});
+    }
+
+    let final;
+    if (route.kind === "chat") {
+      final = { text: route.reply || "Sorry, I could not answer that. Please try again." };
+    } else {
+      // ---- Stage 2: the builder writes the scene with the chosen skills.
+      const params = {
+        type: route.kind,
+        orientation: route.orientation || (route.kind === "image" ? "square" : "portrait"),
+        duration: route.duration || 10,
+      };
+      if (params.type === "video" && !videoSupported()) params.type = "image";
+      const system = builderSystem(chooseSkills(route, text), chat.rules || []);
+      let convo = [{ role: "user", content: builderUser({ text, route, params, previous: previousBrief((chat.messages || []).slice(0, -1)) }) }];
+      let attempts = 0, media = null, built = null;
+      for (;;) {
+        setWork(attempts ? "Fixing the scene" : "Writing the scene", null);
+        const r = await ask(system, convo);
+        provider = r.provider;
+        const p = parseScene(r.text);
+        p.type = params.type;
+        p.orientation = params.orientation;
+        if (route.duration) p.duration = params.duration;
+        if (!p.code) {
           attempts++;
-          convo = [...convo, { role: "assistant", content: r.text.slice(0, 1500) }, { role: "user", content: "Your scene block was cut off. Send a shorter, complete scene block." }];
+          if (attempts >= 3) throw new Error("I could not build that scene. Please try again.");
+          const why = p.truncated ? "Your scene block was cut off. Send the complete scene block again, keeping every requirement." : "Reply with the plan, a short message and the scene block exactly as instructed.";
+          convo = [...convo, { role: "assistant", content: r.text.slice(0, 2500) }, { role: "user", content: why }];
           continue;
         }
-        if (mode !== "auto" && attempts < 1) {
+        try {
+          rendering = true;
+          media = await renderScene(p);
+          rendering = false;
+          built = p;
+          break;
+        } catch (e) {
+          rendering = false;
+          native.renderEnd();
+          db.logEvent(S.user.phone, "Render: " + e.message);
           attempts++;
-          convo = [...convo, { role: "assistant", content: r.text.slice(0, 1500) }, { role: "user", content: "Please answer with the scene block as instructed." }];
-          continue;
+          if (attempts >= 3) throw new Error("I could not finish that scene. Try a simpler idea.");
+          convo = [...convo, { role: "assistant", content: r.text.slice(0, 12000) }, { role: "user", content: `The scene failed: ${e.message}\nFix it and send the complete corrected scene block. Keep every requirement from the person's request.` }];
         }
-        final = { text: p.text || r.text };
-        break;
       }
-      if (p.type === "video" && !videoSupported()) p.type = "image";
-      try {
-        rendering = true;
-        media = await renderScene(p);
-        rendering = false;
-        final = { text: p.text || (media.type === "video" ? "Here is your video." : "Here is your image."), media };
-        break;
-      } catch (e) {
-        rendering = false;
-        native.renderEnd();
-        db.logEvent(S.user.phone, "Render: " + e.message);
-        attempts++;
-        if (attempts >= 3) throw new Error("I could not finish that scene. Try a simpler idea.");
-        convo = [...convo, { role: "assistant", content: r.text.slice(0, 6000) }, { role: "user", content: `The scene failed: ${e.message}\nFix it and send the complete corrected scene block.` }];
-      }
+      final = {
+        text: built.text || (media.type === "video" ? "Here is your video." : "Here is your image."),
+        media,
+        meta: { brief: (route.brief || "").slice(0, 2500), type: media.type, orientation: built.orientation, duration: media.dur || 0 },
+      };
     }
     const cost = final.media ? CREDIT_COST[final.media.type] : CREDIT_COST.chat;
     db.charge(cost).catch(dbErr);
     if (promptId) db.patchPrompt(promptId, { result: final.media ? final.media.type : "chat", provider }).catch(() => {});
     S.work = null;
-    await addMsg(chat, { id: uid(), role: "assistant", text: final.text, media: final.media || null, t: Date.now() });
+    await addMsg(chat, { id: uid(), role: "assistant", text: final.text, media: final.media || null, meta: final.meta || null, t: Date.now() });
   } catch (e) {
     if (rendering) native.renderEnd();
     const msg = e.code === "no_model" || e.code === "all_failed" ? "The AI is busy right now. Please try again in a moment." : e.message || "Something went wrong.";
@@ -837,7 +859,7 @@ async function renderScene(p) {
       });
     } else {
       setWork("Rendering", null);
-      out = await renderImage({ code: p.code, orientation: p.orientation === "portrait" ? "square" : p.orientation, onCanvas });
+      out = await renderImage({ code: p.code, orientation: p.orientation, onCanvas });
     }
     setWork("Saving", null);
     native.renderProgress(99, "Saving");

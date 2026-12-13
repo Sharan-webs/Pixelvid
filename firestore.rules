@@ -22,6 +22,10 @@ service cloud.firestore {
       allow read, create: if true;
       allow update, delete: if false;
     }
+    match /presence/{id} {
+      allow read, create, update: if true;
+      allow delete: if false;
+    }
     match /settings/{id} {
       allow read, write: if true;
     }

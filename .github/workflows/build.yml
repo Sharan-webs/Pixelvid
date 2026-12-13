@@ -18,6 +18,16 @@ jobs:
           PROJECT=$(dirname "$(find . -name settings.gradle.kts -not -path './.git/*' | head -n1)")
           echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build the web UI from web-src
+        run: |
+          cd web-src
+          npm install --no-audit --no-fund
+          bash build-web.sh
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

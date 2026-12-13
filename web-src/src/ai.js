@@ -3,11 +3,10 @@ import { DEFAULT_MODELS } from "./config.js";
 
 const PROVIDERS = {
   mistral: { url: "https://api.mistral.ai/v1/chat/completions" },
-  cerebras: { url: "https://api.cerebras.ai/v1/chat/completions" },
 };
 
 // Providers that just hit a limit or rejected the key sit out for a while.
-const cooldown = { mistral: 0, cerebras: 0 };
+const cooldown = { mistral: 0 };
 
 export class AiError extends Error {
   constructor(code, message) {
@@ -24,18 +23,11 @@ function usable(api, name) {
 
 /** True when at least one model can currently be used. */
 export function anyModelAvailable(api) {
-  return usable(api, "mistral") || usable(api, "cerebras");
+  return usable(api, "mistral");
 }
 
 function buildBody(name, model, messages, maxTokens) {
-  const body = { model, messages, temperature: 0.7 };
-  if (name === "cerebras") {
-    body.max_completion_tokens = maxTokens;
-    if (/gpt-oss/i.test(model)) body.reasoning_effort = "low";
-  } else {
-    body.max_tokens = maxTokens;
-  }
-  return body;
+  return { model, messages, temperature: 0.7, max_tokens: maxTokens };
 }
 
 async function callOne(name, api, messages, maxTokens) {
@@ -76,7 +68,7 @@ async function callOne(name, api, messages, maxTokens) {
  */
 export async function complete(api, messages, { maxTokens = 4096, onError } = {}) {
   const order = [];
-  for (const name of ["mistral", "cerebras"]) {
+  for (const name of ["mistral"]) {
     if (usable(api, name)) order.push(name);
   }
   if (!order.length) throw new AiError("no_model", "No AI model is available");

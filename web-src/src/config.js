@@ -12,7 +12,6 @@ export const CREDIT_COST = { chat: 1, image: 8, video: 20 };
 
 export const DEFAULT_MODELS = {
   mistral: "mistral-small-latest",
-  cerebras: "gpt-oss-120b",
 };
 
 export const CREATOR_REPLY = "I was created by Sharan Kumar under Aether Development Community!";

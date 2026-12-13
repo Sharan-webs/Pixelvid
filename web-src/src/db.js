@@ -104,8 +104,6 @@ export function trackUsage(provider, tokens) {
       usageDay: day,
       mistralDayReq: fresh ? 0 : d.mistralDayReq || 0,
       mistralDayTok: fresh ? 0 : d.mistralDayTok || 0,
-      cerebrasDayReq: fresh ? 0 : d.cerebrasDayReq || 0,
-      cerebrasDayTok: fresh ? 0 : d.cerebrasDayTok || 0,
     };
     patch[p + "DayReq"] += 1;
     patch[p + "DayTok"] += tokens;
@@ -114,3 +112,20 @@ export function trackUsage(provider, tokens) {
     tx.set(ref, patch, { merge: true });
   });
 }
+
+// ---- presence: counts the app as active even before anyone logs in ---------
+const DEVICE_KEY = "px_presence_id";
+export function presenceId() {
+  let id = localStorage.getItem(DEVICE_KEY);
+  if (!id) {
+    id = "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    localStorage.setItem(DEVICE_KEY, id);
+  }
+  return id;
+}
+export const presencePing = (phone) =>
+  setDoc(doc(db, "presence", presenceId()), {
+    online: true, lastSeen: serverTimestamp(), phone: phone || "", loggedIn: !!phone,
+  }, { merge: true });
+export const presenceOff = () =>
+  setDoc(doc(db, "presence", presenceId()), { online: false, lastSeen: serverTimestamp() }, { merge: true });

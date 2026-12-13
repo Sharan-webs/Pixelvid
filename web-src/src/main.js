@@ -318,6 +318,14 @@ function showPerms() {
 native.onPermissions((p) => { if (S.screen === "perms") paintPerms(p); });
 
 // ------------------------------------------------------------------ boot ---
+function startPresence() {
+  const ping = () => db.presencePing(S.user ? S.user.phone : "").catch(() => {});
+  ping();
+  setInterval(ping, HEARTBEAT_MS);
+  window.addEventListener("pagehide", () => { db.presenceOff().catch(() => {}); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") ping(); });
+}
+
 async function afterSplash() {
   S.splashDone = true;
   evaluate();
@@ -341,6 +349,7 @@ function enterApp() {
 
 function remaining() {
   const c = S.credits;
+  if (!c.limit) return Infinity; // no daily limit set by the admin = unlimited
   const used = c.day === db.today() ? c.used || 0 : 0;
   return (c.limit || 0) - used;
 }
@@ -848,6 +857,7 @@ function init() {
   buildDrawer(); buildModal(); buildLock();
   window.addEventListener("offline", () => toast("You are offline"));
   startListeners();
+  startPresence();
   runSplash();
 }
 init();

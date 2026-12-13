@@ -34,7 +34,7 @@ class Bridge(private val activity: MainActivity, private val webView: WebView) {
 
     private val main = Handler(Looper.getMainLooper())
     private val mediaDir = File(activity.filesDir, "media").apply { mkdirs() }
-    private val allowedHosts = listOf("https://api.mistral.ai/")
+    private val allowedHosts = listOf("https://generativelanguage.googleapis.com/")
 
     // ---------------------------------------------------------------- device
 

@@ -7,4 +7,4 @@ Android app (WebView UI + native bridge) for the pixelX 3D video generator.
 - `firestore.rules` Paste into Firebase, Firestore Database, Rules, then Publish.
 
 Build the APK with GitHub Actions using `build.yml` (see the chat instructions).
-Keys are never in this project: add the Mistral and Cerebras keys in the admin website.
+Keys are never in this project: add the Gemini key in the admin website.

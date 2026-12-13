@@ -102,8 +102,8 @@ export function trackUsage(provider, tokens) {
     const fresh = d.usageDay !== day;
     const patch = {
       usageDay: day,
-      mistralDayReq: fresh ? 0 : d.mistralDayReq || 0,
-      mistralDayTok: fresh ? 0 : d.mistralDayTok || 0,
+      geminiDayReq: fresh ? 0 : d.geminiDayReq || 0,
+      geminiDayTok: fresh ? 0 : d.geminiDayTok || 0,
     };
     patch[p + "DayReq"] += 1;
     patch[p + "DayTok"] += tokens;

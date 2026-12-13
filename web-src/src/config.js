@@ -10,9 +10,9 @@ export const FIREBASE_CONFIG = {
 // What each request costs, in credits (the admin sets the daily credit limit).
 export const CREDIT_COST = { chat: 1, image: 8, video: 20 };
 
-export const DEFAULT_MODELS = {
-  mistral: "mistral-small-latest",
-};
+// Gemini free limits are counted per model, so the app rotates through these.
+// The admin can override each one (geminiModel, geminiModel2, geminiModel3).
+export const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"];
 
 export const CREATOR_REPLY = "I was created by Sharan Kumar under Aether Development Community!";
 export const HEARTBEAT_MS = 20000;

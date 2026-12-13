@@ -1,0 +1,116 @@
+import { initializeApp } from "firebase/app";
+import {
+  initializeFirestore, doc, collection, onSnapshot, setDoc, updateDoc, addDoc, getDoc,
+  query, where, orderBy, limit, serverTimestamp, increment, arrayUnion, runTransaction,
+} from "firebase/firestore";
+import { FIREBASE_CONFIG, HEARTBEAT_MS } from "./config.js";
+
+const app = initializeApp(FIREBASE_CONFIG);
+const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+
+export const today = () => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+const clean = (o) => JSON.parse(JSON.stringify(o));
+
+// ---- live settings -------------------------------------------------------
+const watchDoc = (path, cb, onErr) =>
+  onSnapshot(doc(db, ...path), (s) => cb(s.exists() ? s.data() : {}), (e) => onErr && onErr(e));
+
+export const onApi = (cb, err) => watchDoc(["settings", "api"], cb, err);
+export const onApp = (cb, err) => watchDoc(["settings", "app"], cb, err);
+export const onCredits = (cb, err) => watchDoc(["settings", "credits"], cb, err);
+
+export function onLatestUpdate(cb, err) {
+  const q = query(collection(db, "updates"), orderBy("createdAt", "desc"), limit(1));
+  return onSnapshot(q, (s) => {
+    const d = s.docs[0];
+    cb(d ? { id: d.id, ...d.data() } : null);
+  }, (e) => err && err(e));
+}
+
+// ---- users ---------------------------------------------------------------
+export async function getUser(id) {
+  const s = await getDoc(doc(db, "users", id));
+  return s.exists() ? s.data() : null;
+}
+export async function createUser(u) {
+  await setDoc(doc(db, "users", u.phone), clean({
+    ...u, createdAt: Date.now(), banned: false, online: false, totalSeconds: 0, promptCount: 0,
+  }));
+}
+export const patchUser = (id, patch) => updateDoc(doc(db, "users", id), clean(patch));
+export const onUser = (id, cb, err) =>
+  onSnapshot(doc(db, "users", id), (s) => cb(s.exists() ? s.data() : null), (e) => err && err(e));
+
+export const markOnline = (id) =>
+  updateDoc(doc(db, "users", id), {
+    online: true, onlineSince: serverTimestamp(), lastSeen: serverTimestamp(), sessions: increment(1),
+  });
+export const markOffline = (id) =>
+  updateDoc(doc(db, "users", id), { online: false, lastSeen: serverTimestamp() });
+export const heartbeat = (id) =>
+  updateDoc(doc(db, "users", id), {
+    online: true, lastSeen: serverTimestamp(), totalSeconds: increment(HEARTBEAT_MS / 1000),
+  });
+
+// ---- chats & projects ----------------------------------------------------
+export function onChats(uid, cb, err) {
+  const q = query(collection(db, "chats"), where("uid", "==", uid));
+  return onSnapshot(q, (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => err && err(e));
+}
+export function onProjects(uid, cb, err) {
+  const q = query(collection(db, "projects"), where("uid", "==", uid));
+  return onSnapshot(q, (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => err && err(e));
+}
+export const saveChat = (chat) => setDoc(doc(db, "chats", chat.id), clean(chat), { merge: true });
+export const pushMessage = (chatId, msg, patch = {}) =>
+  updateDoc(doc(db, "chats", chatId), {
+    ...clean(patch), updatedAt: Date.now(), messages: arrayUnion(clean(msg)),
+  });
+export const addProject = (uid, name) =>
+  addDoc(collection(db, "projects"), { uid, name, createdAt: Date.now() }).then((r) => r.id);
+
+// ---- prompts & logs ------------------------------------------------------
+export const addPrompt = (p) => addDoc(collection(db, "prompts"), clean({ ...p, createdAt: Date.now() })).then((r) => r.id);
+export const patchPrompt = (id, patch) => updateDoc(doc(db, "prompts", id), clean(patch));
+export const logEvent = (uid, message, level = "error") =>
+  addDoc(collection(db, "logs"), { uid: uid || "", message: String(message).slice(0, 400), level, createdAt: Date.now() }).catch(() => {});
+
+// ---- credits & usage -----------------------------------------------------
+export function charge(cost) {
+  const ref = doc(db, "settings", "credits");
+  return runTransaction(db, async (tx) => {
+    const s = await tx.get(ref);
+    const d = s.exists() ? s.data() : {};
+    const day = today();
+    const used = (d.day === day ? d.used || 0 : 0) + cost;
+    tx.set(ref, { limit: d.limit || 0, used, day }, { merge: true });
+    return { used, limit: d.limit || 0 };
+  });
+}
+
+export function trackUsage(provider, tokens) {
+  const ref = doc(db, "settings", "api");
+  const p = provider;
+  return runTransaction(db, async (tx) => {
+    const s = await tx.get(ref);
+    const d = s.exists() ? s.data() : {};
+    const day = today();
+    const fresh = d.usageDay !== day;
+    const patch = {
+      usageDay: day,
+      mistralDayReq: fresh ? 0 : d.mistralDayReq || 0,
+      mistralDayTok: fresh ? 0 : d.mistralDayTok || 0,
+      cerebrasDayReq: fresh ? 0 : d.cerebrasDayReq || 0,
+      cerebrasDayTok: fresh ? 0 : d.cerebrasDayTok || 0,
+    };
+    patch[p + "DayReq"] += 1;
+    patch[p + "DayTok"] += tokens;
+    patch[p + "Req"] = (d[p + "Req"] || 0) + 1;
+    patch[p + "Tok"] = (d[p + "Tok"] || 0) + tokens;
+    tx.set(ref, patch, { merge: true });
+  });
+}

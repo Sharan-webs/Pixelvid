@@ -1,0 +1,853 @@
+import * as native from "./native.js";
+import * as db from "./db.js";
+import { complete, anyModelAvailable } from "./ai.js";
+import { SYSTEM_PROMPT, MODE_HINT, parseScene } from "./scenePrompt.js";
+import { renderImage, renderVideo, videoSupported } from "./engine.js";
+import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS } from "./config.js";
+import { icon } from "./icons.js";
+import { startTerrain } from "./bg.js";
+import { $, $$, h, fmt, relTime, toast, sleep, uid } from "./ui.js";
+
+const app = document.getElementById("app");
+
+const S = {
+  screen: "",
+  splashDone: false,
+  user: null,
+  api: {}, appCfg: {}, credits: {},
+  ready: { api: false, app: false, credits: false },
+  chats: [], projects: [],
+  chatId: null, newChatProject: null,
+  mode: "auto",
+  work: null,
+  mediaUrls: {},
+  seenUpdate: localStorage.getItem("px_seen_update") || "",
+  session: null,
+};
+const screens = {};
+const layers = []; // back-button closers, top is last
+let terrainStop = null;
+let dbErrorShown = false;
+
+window.__onBack = () => {
+  const top = layers[layers.length - 1];
+  if (top) { top(); return true; }
+  return false;
+};
+
+const dbErr = (e) => {
+  console.warn("db error", e && e.message);
+  if (!dbErrorShown) { dbErrorShown = true; toast("Connection problem. Check your internet."); }
+  db.logEvent(S.user && S.user.phone, "DB: " + (e && e.message));
+};
+
+// ================================================================ screens ===
+
+function mount(name, cls, html) {
+  const el = h("section", { class: "screen " + (cls || ""), id: "s-" + name, html });
+  app.append(el);
+  screens[name] = el;
+  return el;
+}
+
+function show(name) {
+  const prev = screens[S.screen];
+  if (prev && prev !== screens[name]) {
+    prev.classList.remove("on");
+    prev.classList.add("leaving");
+    setTimeout(() => prev.classList.remove("leaving"), 700);
+  }
+  screens[name].classList.add("on");
+  S.screen = name;
+  const bg = ["welcome", "auth", "logs", "profile", "perms"].includes(name);
+  document.body.classList.toggle("bg-on", bg);
+  if (bg && !terrainStop) terrainStop = startTerrain($("#bgcanvas"));
+  if (!bg && terrainStop) {
+    const stop = terrainStop;
+    terrainStop = null;
+    setTimeout(() => { if (!terrainStop) stop(); else stop(); }, 1100);
+  }
+}
+
+// ---------------------------------------------------------------- splash ---
+function buildSplash() {
+  mount("splash", "", `<div class="splash-word">AETHER</div>`);
+}
+function runSplash() {
+  show("splash");
+  const word = $(".splash-word");
+  let audio;
+  try {
+    audio = new Audio("audio/splash.m4a");
+    audio.play().catch(() => {});
+  } catch (e) { /* no audio */ }
+  requestAnimationFrame(() => requestAnimationFrame(() => (word.style.opacity = "1")));
+  setTimeout(() => (word.style.opacity = "0"), 800 + 4000);
+  setTimeout(() => {
+    try { audio && audio.pause(); } catch (e) { /* ignore */ }
+    afterSplash();
+  }, 800 + 4000 + 800);
+}
+
+// --------------------------------------------------------------- welcome ---
+const TERMS = [
+  ["What pixelX is", "A free tool that turns your ideas into short 3D videos and 3D images with AI. It is provided as it is. Results can be wrong or surprising, and quality varies."],
+  ["Fair use", "One person, one account. Do not try to exploit, abuse or overload pixelX. That means no scripts or bots, no attempts to get around credits, limits, bans or the SIM check, no fake or borrowed phone numbers, and no digging into the app to pull out keys or data."],
+  ["What you may not create", "Sexual content, anything involving harm to minors, hate or harassment, threats, impersonation of real people, scams, malware, or anything illegal or that infringes someone else's rights."],
+  ["Credits and limits", "Daily credits are shared by everyone. A chat message costs 1 credit, an image 8 and a video 20. When the daily credits run out, pixelX pauses until they are added again. The team can pause, restrict or change the app at any time."],
+  ["Your data", "We keep your mobile number, name, age, a device identifier, the prompts you send and basic usage such as when you are online. We use it to run, protect and improve the app. Your prompts are sent to third-party AI providers to produce results, so never type passwords or private details."],
+  ["Your creations", "Videos and images are saved on your phone. You are responsible for how you use them and for checking that they are safe to share."],
+  ["Enforcement", "Accounts that break these rules can be banned without warning. A registered number stays on record."],
+  ["Changes", "These terms may be updated. Using pixelX after an update means you accept it."],
+];
+function buildWelcome() {
+  const el = mount("welcome", "", `
+    <div class="w-head">
+      <div class="mark">${icon("mark")}</div>
+      <p class="w-kicker">Welcome to</p>
+      <h1 class="w-title">pixelX</h1>
+      <p class="w-sub"><b>Free video generating platform.</b><br>High quality 3D videos from a single idea.</p>
+    </div>
+    <div class="terms"><div class="terms-scroll">
+      <h3>Terms of use, in short</h3>
+      ${TERMS.map(([t, p]) => `<h4>${t}</h4><p>${p}</p>`).join("")}
+      <p class="fine">By continuing you confirm that you are 13 or older and that you accept these terms. pixelX is made by Aether Development Community.</p>
+    </div></div>
+    <div class="w-foot"><button class="btn primary" id="accept">Accept and continue</button></div>`);
+  $("#accept", el).onclick = () => {
+    localStorage.setItem("px_terms", "1");
+    show("auth");
+  };
+}
+
+// ------------------------------------------------------------------ auth ---
+let authTab = "signin";
+function buildAuth() {
+  const el = mount("auth", "auth", `
+    <div class="seg" id="seg"><i></i><button class="on" data-t="signin">Sign in</button><button data-t="register">Register</button></div>
+    <h2 id="authTitle">Welcome back</h2>
+    <p class="lead" id="authLead">Enter the mobile number of the SIM in this phone.</p>
+    <p class="label">Mobile number</p>
+    <input class="field" id="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="16" placeholder="Your mobile number">
+    <div class="err-text" id="authErr"></div>
+    <button class="btn primary" id="authGo">Sign in</button>
+    <p class="hint" id="authHint">New here? Choose Register above.</p>`);
+  const setTab = (t) => {
+    authTab = t;
+    $("#seg", el).classList.toggle("r", t === "register");
+    $$("#seg button", el).forEach((b) => b.classList.toggle("on", b.dataset.t === t));
+    $("#authTitle", el).textContent = t === "register" ? "Create your account" : "Welcome back";
+    $("#authGo", el).textContent = t === "register" ? "Register" : "Sign in";
+    $("#authHint", el).textContent = t === "register" ? "Register once per phone. Already did? Choose Sign in." : "New here? Choose Register above.";
+    authError("");
+  };
+  $$("#seg button", el).forEach((b) => (b.onclick = () => setTab(b.dataset.t)));
+  $("#phone", el).addEventListener("input", () => authError(""));
+  $("#authGo", el).onclick = submitAuth;
+  $("#phone", el).addEventListener("keydown", (e) => { if (e.key === "Enter") submitAuth(); });
+}
+function authError(msg, withSettings) {
+  const box = $("#authErr");
+  box.innerHTML = "";
+  box.append(msg);
+  if (withSettings) box.append(" ", h("span", { class: "link", onclick: () => native.openSettings() }, "Open settings"));
+  const f = $("#phone");
+  f.classList.remove("err");
+  if (msg) { void f.offsetWidth; f.classList.add("err"); }
+}
+function waitForPhonePermission() {
+  return new Promise((res) => {
+    const off = native.onPermissions((p) => { off(); clearTimeout(t); res(!!p.phone); });
+    const t = setTimeout(() => { off(); res(!!native.permissions().phone); }, 30000);
+    native.requestPermission("phone", false);
+  });
+}
+let authBusy = false;
+async function submitAuth() {
+  if (authBusy) return;
+  const btn = $("#authGo");
+  const digits = $("#phone").value.replace(/\D/g, "");
+  if (digits.length < 10) return authError("Enter a valid mobile number.");
+  const id = digits.slice(-10);
+  authBusy = true;
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin"></span>';
+  const fail = (m, s) => { authBusy = false; btn.disabled = false; btn.textContent = label; authError(m, s); };
+  try {
+    if (!native.permissions().phone) {
+      const ok = await waitForPhonePermission();
+      if (!ok) return fail("Allow phone access so pixelX can check the SIM in this phone.", true);
+    }
+    const sim = native.checkSim(digits);
+    if (!sim.ok) {
+      return fail(sim.reason === "no_permission" ? "Allow phone access so pixelX can check the SIM in this phone." : "No SIM detected for this number on this device.", sim.reason === "no_permission");
+    }
+    let existing;
+    try { existing = await db.getUser(id); } catch (e) { return fail("Could not reach the server. Check your internet and try again."); }
+    if (authTab === "signin" && !existing) return fail("This number isn't registered. Please register first.");
+    if (authTab === "register" && existing) return fail("This number is already registered. Please sign in.");
+    authBusy = false; btn.disabled = false; btn.textContent = label;
+    runLogs({ tab: authTab, id, sim, existing });
+  } catch (e) {
+    fail("Something went wrong. Please try again.");
+  }
+}
+
+// ------------------------------------------------------------------ logs ---
+const LOG_LINES = ["Checking", "Fetching", "Preparing", "Rooting sim", "Saving", "Creating profile"];
+function buildLogs() {
+  mount("logs", "logs", `<h2 id="logTitle">Signing you in</h2><div id="logList"></div><div class="bar"><i id="logBar"></i></div>`);
+}
+async function runLogs(ctx) {
+  const list = $("#logList");
+  list.innerHTML = "";
+  $("#logBar").style.width = "0";
+  $("#logTitle").textContent = ctx.tab === "register" ? "Setting things up" : "Signing you in";
+  const rows = LOG_LINES.map((l) => {
+    const row = h("div", { class: "log" }, h("span", { class: "g" }), h("span", {}, l + (l.endsWith("profile") ? "" : "")));
+    list.append(row);
+    return row;
+  });
+  show("logs");
+  const STEP = 1050; // 6 lines x 1.05s = 6.3s minimum
+  const started = Date.now();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    row.classList.add("on");
+    row.firstChild.innerHTML = '<span class="spin"></span>';
+    $("#logBar").style.width = Math.round(((i + 1) / rows.length) * 100) + "%";
+    await sleep(STEP);
+    row.classList.add("done");
+    row.firstChild.innerHTML = icon("check");
+  }
+  const wait = 6000 - (Date.now() - started);
+  if (wait > 0) await sleep(wait);
+  await sleep(350);
+  if (ctx.tab === "register") {
+    S.pending = { phone: ctx.id, simVerified: !!ctx.sim.verified };
+    $("#pName").value = ""; $("#pAge").value = ""; profileError("");
+    show("profile");
+  } else {
+    S.user = ctx.existing;
+    localStorage.setItem("px_user", ctx.id);
+    localStorage.setItem("px_profile", JSON.stringify({ phone: ctx.id, name: ctx.existing.name }));
+    db.patchUser(ctx.id, { deviceId: native.deviceId(), simVerified: !!ctx.sim.verified, lastLogin: Date.now() }).catch(() => {});
+    enterApp();
+  }
+}
+
+// --------------------------------------------------------------- profile ---
+function buildProfile() {
+  const el = mount("profile", "auth", `
+    <h2>Tell us about you</h2>
+    <p class="lead">This is how you will appear in pixelX.</p>
+    <p class="label">Name</p>
+    <input class="field" id="pName" type="text" maxlength="30" autocomplete="given-name" placeholder="Your name">
+    <p class="label" style="margin-top:16px">Age</p>
+    <input class="field" id="pAge" type="tel" inputmode="numeric" maxlength="2" placeholder="Your age">
+    <div class="err-text" id="pErr"></div>
+    <button class="btn primary" id="pGo">Save and continue</button>`);
+  $("#pGo", el).onclick = saveProfile;
+}
+function profileError(m) { $("#pErr").textContent = m; }
+let profileBusy = false;
+async function saveProfile() {
+  if (profileBusy) return;
+  const name = $("#pName").value.trim().replace(/\s+/g, " ");
+  const age = parseInt($("#pAge").value, 10);
+  if (name.length < 2) return profileError("Enter your name.");
+  if (!(age >= 5 && age <= 99)) return profileError("Enter a valid age.");
+  if (age < 13) return profileError("You must be 13 or older to use pixelX.");
+  profileBusy = true;
+  const btn = $("#pGo");
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
+  try {
+    const user = { phone: S.pending.phone, name, age, deviceId: native.deviceId(), simVerified: S.pending.simVerified };
+    await db.createUser(user);
+    S.user = { ...user, banned: false };
+    localStorage.setItem("px_user", user.phone);
+    localStorage.setItem("px_profile", JSON.stringify({ phone: user.phone, name }));
+    enterApp();
+  } catch (e) {
+    profileError("Could not save. Check your internet and try again.");
+  } finally {
+    profileBusy = false; btn.disabled = false; btn.textContent = "Save and continue";
+  }
+}
+
+// ----------------------------------------------------------- permissions ---
+const PERMS = [
+  { k: "notifications", ic: "bell", t: "Notifications", d: "Shows progress while a video is being made." },
+  { k: "phone", ic: "sim", t: "Phone and SIM", d: "Checks that your number belongs to this phone." },
+  { k: "battery", ic: "battery", t: "Background and battery", d: "Lets pixelX keep working when you switch apps." },
+];
+function buildPerms() {
+  const el = mount("perms", "perms", `
+    <div class="top"><h2>Allow what pixelX needs</h2><p class="lead">Tap each one. Settings open automatically and you come back here.</p></div>
+    <div class="perm-list" id="permList"></div>
+    <div class="foot"><button class="btn primary" id="permGo" disabled>Continue</button></div>`);
+  const list = $("#permList", el);
+  PERMS.forEach((p) => {
+    list.append(h("div", { class: "perm", "data-k": p.k },
+      h("div", { class: "ic", html: icon(p.ic) }),
+      h("div", { class: "tx" }, h("b", {}, p.t), h("span", {}, p.d)),
+      h("button", { class: "go", onclick: () => native.requestPermission(p.k, true) }, "Allow")));
+  });
+  $("#permGo", el).onclick = () => startHome();
+}
+function paintPerms(state) {
+  const s = state || native.permissions();
+  $$(".perm").forEach((row) => {
+    const done = !!s[row.dataset.k];
+    row.classList.toggle("done", done);
+    const b = $(".go", row);
+    b.innerHTML = done ? icon("check") + "Done" : "Allow";
+  });
+  $("#permGo").disabled = !PERMS.every((p) => s[p.k]);
+}
+const allPermsDone = () => { const s = native.permissions(); return PERMS.every((p) => s[p.k]); };
+let permTimer = null;
+function showPerms() {
+  show("perms");
+  paintPerms();
+  $$(".perm").forEach((r, i) => { r.classList.remove("in"); setTimeout(() => r.classList.add("in"), 350 + i * 260); });
+  clearInterval(permTimer);
+  permTimer = setInterval(() => { if (S.screen !== "perms") return clearInterval(permTimer); paintPerms(); }, 1000);
+}
+native.onPermissions((p) => { if (S.screen === "perms") paintPerms(p); });
+
+// ------------------------------------------------------------------ boot ---
+async function afterSplash() {
+  S.splashDone = true;
+  evaluate();
+  const id = localStorage.getItem("px_user");
+  if (id) {
+    let u = null;
+    try { u = await db.getUser(id); } catch (e) {
+      try { const c = JSON.parse(localStorage.getItem("px_profile") || "null"); if (c && c.phone === id) u = { phone: id, name: c.name }; } catch (e2) { /* ignore */ }
+    }
+    if (u) { S.user = u; return enterApp(); }
+  }
+  show(localStorage.getItem("px_terms") ? "auth" : "welcome");
+}
+
+function enterApp() {
+  if (allPermsDone()) startHome();
+  else showPerms();
+}
+
+// ============================================================ live state ===
+
+function remaining() {
+  const c = S.credits;
+  const used = c.day === db.today() ? c.used || 0 : 0;
+  return (c.limit || 0) - used;
+}
+
+function blockReason() {
+  if (!S.splashDone) return null;
+  if (S.user && S.user.banned) return "banned";
+  if (!(S.ready.api && S.ready.app && S.ready.credits)) return null;
+  if (!anyModelAvailable(S.api)) return "models";
+  if ((S.appCfg.restrictedUntil || 0) > Date.now()) return "restricted";
+  if (remaining() <= 0) return "credits";
+  return null;
+}
+
+const LOCK_TEXT = {
+  models: ["Under management", "The app is currently under management. Please check back soon."],
+  restricted: ["Under management", "Please co-operate. The app is temporarily unavailable."],
+  credits: ["Under management", "Today's capacity has been reached. The app will be back soon."],
+  banned: ["Access suspended", "This account has been suspended by the administrator."],
+};
+let lockEl, lockReason = null, restrictTimer = null;
+function buildLock() {
+  lockEl = h("div", { class: "lock", html: `
+    <div class="rings"><i></i><i></i><i></i>${icon("shield")}</div>
+    <h2></h2><p></p><button class="btn ghost">Exit app</button>` });
+  $("button", lockEl).onclick = () => native.exitApp();
+  app.append(lockEl);
+}
+function evaluate() {
+  const r = blockReason();
+  if (r !== lockReason) {
+    lockReason = r;
+    if (r) {
+      $("h2", lockEl).textContent = LOCK_TEXT[r][0];
+      $("p", lockEl).textContent = LOCK_TEXT[r][1];
+      lockEl.classList.add("on");
+    } else {
+      lockEl.classList.remove("on");
+    }
+  }
+  clearTimeout(restrictTimer);
+  const until = S.appCfg.restrictedUntil || 0;
+  if (until > Date.now()) restrictTimer = setTimeout(evaluate, until - Date.now() + 300);
+  if (S.screen === "home") paintComposer();
+}
+
+function startListeners() {
+  db.onApi((d) => { S.api = d; S.ready.api = true; evaluate(); }, dbErr);
+  db.onApp((d) => { S.appCfg = d; S.ready.app = true; evaluate(); }, dbErr);
+  db.onCredits((d) => { S.credits = d; S.ready.credits = true; evaluate(); }, dbErr);
+  db.onLatestUpdate((u) => { if (u) handleUpdate(u); }, dbErr);
+}
+
+// ---------------------------------------------------------- admin updates ---
+let modalOpen = null;
+function handleUpdate(u) {
+  if (!S.user || S.splashDone === false) { S.queuedUpdate = u; return; }
+  if (u.id === S.seenUpdate || (modalOpen && modalOpen === u.id)) return;
+  modalOpen = u.id;
+  const force = !!u.force;
+  openModal({
+    title: force ? "Important update" : "Update",
+    text: u.message || "",
+    dismissible: !force,
+    buttons: force ? [{ label: "Exit app", primary: true, onClick: () => { markSeen(u.id); native.exitApp(); }, keepOpen: true }] : [],
+    onClose: () => { markSeen(u.id); modalOpen = null; },
+  });
+}
+function markSeen(id) { S.seenUpdate = id; localStorage.setItem("px_seen_update", id); }
+
+// ================================================================= modal ===
+let modalWrap;
+function buildModal() {
+  modalWrap = h("div", { class: "modal-wrap" });
+  app.append(modalWrap);
+}
+function openModal({ title, text, input, dismissible = true, buttons = [], onClose }) {
+  modalWrap.innerHTML = "";
+  const box = h("div", { class: "modal" });
+  const close = () => {
+    modalWrap.classList.remove("on");
+    const i = layers.indexOf(close);
+    if (i >= 0) layers.splice(i, 1);
+    onClose && onClose();
+  };
+  if (dismissible) box.append(h("button", { class: "x", html: icon("close"), onclick: close }));
+  box.append(h("h3", {}, title));
+  if (text) box.append(h("p", {}, text));
+  let field;
+  if (input) { field = h("input", { class: "field", type: "text", maxlength: "40", placeholder: input.placeholder || "" }); box.append(field); }
+  if (buttons.length) {
+    const row = h("div", { class: "btns" });
+    buttons.forEach((b) => row.append(h("button", { class: "btn " + (b.primary ? "primary" : "ghost"), onclick: () => { const keep = b.onClick && b.onClick(field ? field.value : ""); if (!b.keepOpen && keep !== false) close(); } }, b.label)));
+    box.append(row);
+  }
+  modalWrap.append(box);
+  requestAnimationFrame(() => { modalWrap.classList.add("on"); if (field) field.focus(); });
+  if (dismissible) layers.push(close);
+  else layers.push(() => {}); // swallow back button for forced dialogs
+  return close;
+}
+
+// ================================================================== home ===
+
+const SUGGESTIONS = [
+  "A neon city at night with the camera flying through the streets",
+  "A glowing planet with rings, slow cinematic orbit",
+  "Make an image of a floating island with waterfalls at sunset",
+];
+function buildHome() {
+  const el = mount("home", "", `
+    <div class="hbar">
+      <button class="ibtn" id="btnMenu" aria-label="Menu">${icon("menu")}</button>
+      <div class="ttl" id="hTitle">pixelX</div>
+      <button class="ibtn" id="btnNew" aria-label="New chat">${icon("plus")}</button>
+    </div>
+    <div class="msgs" id="msgs"></div>
+    <div class="comp">
+      <div class="chips" id="chips">
+        <button class="chip on" data-m="auto">${icon("wand")}Auto</button>
+        <button class="chip" data-m="image">${icon("image")}Image</button>
+        <button class="chip" data-m="video">${icon("video")}Video</button>
+      </div>
+      <div class="box">
+        <textarea id="inp" rows="1" placeholder="Describe a video, a picture, or ask anything"></textarea>
+        <button class="send" id="btnSend" disabled aria-label="Send">${icon("send")}</button>
+      </div>
+    </div>`);
+  $("#btnMenu", el).onclick = openDrawer;
+  $("#btnNew", el).onclick = () => newChat();
+  $$(".chip", el).forEach((c) => (c.onclick = () => { S.mode = c.dataset.m; paintChips(); }));
+  const inp = $("#inp", el);
+  inp.addEventListener("input", () => { inp.style.height = "42px"; inp.style.height = Math.min(130, Math.max(42, inp.scrollHeight)) + "px"; paintComposer(); });
+  $("#btnSend", el).onclick = onSend;
+}
+function paintChips() { $$(".chip").forEach((c) => c.classList.toggle("on", c.dataset.m === S.mode)); }
+function paintComposer() {
+  const inp = $("#inp");
+  if (!inp) return;
+  const busy = !!S.work;
+  $("#btnSend").disabled = busy || !inp.value.trim() || !!lockReason;
+  inp.placeholder = busy ? "Working on it..." : "Describe a video, a picture, or ask anything";
+}
+function onSend() {
+  const inp = $("#inp");
+  const text = inp.value.trim();
+  if (!text || S.work || lockReason) return;
+  inp.value = ""; inp.style.height = "42px";
+  const mode = S.mode;
+  S.mode = "auto"; paintChips();
+  send(text, mode);
+}
+
+function startHome() {
+  clearInterval(permTimer);
+  startSession();
+  show("home");
+  renderChat(true);
+  renderDrawer();
+  if (S.queuedUpdate) { const u = S.queuedUpdate; S.queuedUpdate = null; handleUpdate(u); }
+}
+
+function startSession() {
+  if (S.session) return;
+  const id = S.user.phone;
+  S.session = {
+    unsubs: [
+      db.onUser(id, (u) => { if (u) { S.user = { ...S.user, ...u }; evaluate(); } }, dbErr),
+      db.onChats(id, (list) => { S.chats = list; renderDrawer(); if (S.screen === "home") renderChat(false); }, dbErr),
+      db.onProjects(id, (list) => { S.projects = list; if (sheetEl && sheetEl.classList.contains("on")) renderSheet(); }, dbErr),
+    ],
+  };
+  db.markOnline(id).catch(() => {});
+  S.session.timer = setInterval(() => db.heartbeat(id).catch(() => {}), HEARTBEAT_MS);
+  window.addEventListener("pagehide", () => { db.markOffline(id).catch(() => {}); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") db.heartbeat(id).catch(() => {}); });
+}
+
+const currentChat = () => S.chats.find((c) => c.id === S.chatId) || null;
+
+function msgEl(m) {
+  if (m.role === "user") return h("div", { class: "m-user" }, m.text);
+  const wrap = h("div", { class: "m-ai" + (m.error ? " error" : "") });
+  if (m.text) wrap.innerHTML = fmt(m.text);
+  if (m.media) wrap.append(mediaEl(m.media));
+  return wrap;
+}
+function mediaUrl(md) {
+  return S.mediaUrls[md.name] || (native.isNative ? "https://appassets.androidplatform.net/media/" + md.name : "");
+}
+function mediaEl(md) {
+  const wrap = h("div", { class: "media" });
+  const url = mediaUrl(md);
+  const gone = () => { wrap.innerHTML = ""; wrap.append(h("div", { class: "gone" }, "This " + md.type + " is not on this device.")); };
+  if (!url) { gone(); return wrap; }
+  if (md.type === "video") {
+    const v = h("video", { src: url + "#t=0.1", controls: true, playsinline: true, preload: "metadata" });
+    v.addEventListener("error", gone);
+    v.addEventListener("loadedmetadata", () => { const box = $("#msgs"); if (box && box.dataset.stick === "1") box.scrollTop = box.scrollHeight; });
+    wrap.append(v);
+  } else {
+    const img = h("img", { src: url, alt: "Generated image" });
+    img.addEventListener("error", gone);
+    img.onclick = () => openImage(url);
+    wrap.append(img);
+  }
+  const cap = h("div", { class: "cap" }, h("span", {}, (md.type === "video" ? (md.dur ? Math.round(md.dur) + " s video" : "Video") : "Image") + (md.gallery ? " saved to gallery" : " saved in the app")));
+  if (md.gallery) cap.append(h("button", { html: icon("open") + "Open", onclick: () => native.openUri(md.gallery, md.type === "video" ? "video/mp4" : "image/png") }));
+  wrap.append(cap);
+  return wrap;
+}
+
+let imgView;
+function openImage(url) {
+  if (!imgView) {
+    imgView = h("div", { class: "imgview" }, h("img"), h("button", { class: "ibtn", html: icon("close") }));
+    app.append(imgView);
+  }
+  const close = () => { imgView.classList.remove("on"); const i = layers.indexOf(close); if (i >= 0) layers.splice(i, 1); };
+  $("img", imgView).src = url;
+  $(".ibtn", imgView).onclick = close;
+  imgView.classList.add("on");
+  layers.push(close);
+}
+
+function renderChat(forceBottom) {
+  const box = $("#msgs");
+  if (!box) return;
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+  const chat = currentChat();
+  const working = S.work && S.work.chatId === S.chatId;
+  if (S.work) S.work.el.remove();
+  box.innerHTML = "";
+  $("#hTitle").textContent = chat ? chat.title : "pixelX";
+  if ((!chat || !chat.messages || !chat.messages.length) && !working) {
+    const name = S.user ? S.user.name : "";
+    const empty = h("div", { class: "empty" },
+      h("div", { class: "spark", html: icon("spark") }),
+      h("h1", {}, "Welcome, " + name),
+      h("p", {}, "What shall we create today?"),
+      h("div", { class: "sug" }, SUGGESTIONS.map((s) => h("button", { onclick: () => { const i = $("#inp"); i.value = s; i.dispatchEvent(new Event("input")); i.focus(); } }, s))));
+    box.append(empty);
+  } else {
+    (chat ? chat.messages : []).forEach((m) => box.append(msgEl(m)));
+    if (working) box.append(S.work.el);
+  }
+  box.dataset.stick = forceBottom || near ? "1" : "0";
+  if (forceBottom || near) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; setTimeout(() => { box.scrollTop = box.scrollHeight; }, 350); });
+  paintComposer();
+}
+
+function newChat(projectId = null) {
+  S.chatId = null;
+  S.newChatProject = projectId;
+  closeSheet(); closeDrawer();
+  renderChat(true);
+  renderDrawer();
+}
+function openChat(id) {
+  S.chatId = id;
+  closeSheet(); closeDrawer();
+  renderChat(true);
+  renderDrawer();
+}
+
+// =============================================================== drawer ===
+let drawerEl, scrimEl, sheetEl, sheetState = { view: "list", project: null };
+function buildDrawer() {
+  scrimEl = h("div", { class: "scrim" });
+  drawerEl = h("aside", { class: "drawer", html: `
+    <div class="dr-head">pixelX</div>
+    <div class="dr-nav">
+      <button class="dr-item" id="drNew">${icon("plus")}New chat</button>
+      <button class="dr-item" id="drProj">${icon("folder")}Projects</button>
+    </div>
+    <div class="dr-sec">Chat history</div>
+    <div class="dr-list" id="drList"></div>
+    <div class="dr-foot"><div class="avatar" id="drAv"></div><b id="drName"></b></div>` });
+  sheetEl = h("div", { class: "sheet" });
+  app.append(scrimEl, drawerEl, sheetEl);
+  scrimEl.onclick = closeDrawer;
+  $("#drNew", drawerEl).onclick = () => newChat();
+  $("#drProj", drawerEl).onclick = () => { sheetState = { view: "list", project: null }; renderSheet(); openSheet(); };
+}
+function openDrawer() { renderDrawer(); drawerEl.classList.add("on"); scrimEl.classList.add("on"); if (!layers.includes(closeDrawer)) layers.push(closeDrawer); }
+function closeDrawer() { drawerEl.classList.remove("on"); scrimEl.classList.remove("on"); const i = layers.indexOf(closeDrawer); if (i >= 0) layers.splice(i, 1); }
+function renderDrawer() {
+  if (!drawerEl) return;
+  const name = S.user ? S.user.name : "";
+  $("#drName").textContent = name;
+  $("#drAv").textContent = (name[0] || "?").toUpperCase();
+  const list = $("#drList");
+  list.innerHTML = "";
+  const chats = [...S.chats].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (!chats.length) list.append(h("div", { class: "dr-empty" }, "Your chats will show up here."));
+  chats.forEach((c) => list.append(h("button", { class: "hist" + (c.id === S.chatId ? " cur" : ""), onclick: () => openChat(c.id) }, h("span", { class: "t" }, c.title || "New chat"), h("span", { class: "d" }, relTime(c.updatedAt)))));
+}
+
+// ------------------------------------------------------------- projects ---
+function openSheet() { sheetEl.classList.add("on"); if (!layers.includes(closeSheet)) layers.push(closeSheet); }
+function closeSheet() {
+  if (!sheetEl) return;
+  sheetEl.classList.remove("on");
+  const i = layers.indexOf(closeSheet);
+  if (i >= 0) layers.splice(i, 1);
+}
+function renderSheet() {
+  sheetEl.innerHTML = "";
+  const inProject = sheetState.view === "project";
+  const proj = inProject ? S.projects.find((p) => p.id === sheetState.project) : null;
+  const back = h("button", { class: "ibtn", html: icon("back"), onclick: () => { if (inProject) { sheetState = { view: "list", project: null }; renderSheet(); } else closeSheet(); } });
+  sheetEl.append(h("div", { class: "hbar" }, back, h("div", { class: "ttl" }, inProject && proj ? proj.name : "Projects"), h("div", { style: "width:44px" })));
+  const body = h("div", { class: "body" });
+  if (!inProject) {
+    if (!S.projects.length) body.append(h("div", { class: "dr-empty" }, "No projects yet. Create one to keep related chats together."));
+    S.projects.forEach((p) => {
+      const n = S.chats.filter((c) => c.projectId === p.id).length;
+      body.append(h("button", { class: "proj", onclick: () => { sheetState = { view: "project", project: p.id }; renderSheet(); } },
+        h("div", { class: "pi", html: icon("folder") }), h("div", {}, h("b", {}, p.name), h("span", {}, n + (n === 1 ? " chat" : " chats")))));
+    });
+    sheetEl.append(body, h("div", { class: "acts" }, h("button", { class: "btn primary", onclick: () => openModal({ title: "New project", input: { placeholder: "Project name" }, buttons: [{ label: "Cancel" }, { label: "Create", primary: true, onClick: (v) => { v = v.trim(); if (!v) return false; db.addProject(S.user.phone, v).catch(dbErr); } }] }) }, "New project")));
+  } else {
+    const chats = S.chats.filter((c) => c.projectId === sheetState.project).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if (!chats.length) body.append(h("div", { class: "dr-empty" }, "No chats in this project yet."));
+    chats.forEach((c) => body.append(h("button", { class: "hist", onclick: () => openChat(c.id) }, h("span", { class: "t" }, c.title), h("span", { class: "d" }, relTime(c.updatedAt)))));
+    sheetEl.append(body, h("div", { class: "acts" }, h("button", { class: "btn primary", onclick: () => newChat(sheetState.project) }, "New chat in this project")));
+  }
+}
+
+// ============================================================ generation ===
+
+const CREATOR_RE = /\b(who|whom)\b[^?.!]*\b(creat(ed|or|ors)|made|built|develop(ed|er|ers)|own(er|s)|programmed|designed|founded)\b[^?.!]*\b(you|u|pixelx|this app|the app|ur)\b|\b(your|ur)\s+(creator|creators|developer|developers|maker|owner|founder|builder)\b/i;
+
+function ensureChat(firstText) {
+  let chat = currentChat();
+  if (chat) return chat;
+  chat = { id: uid(), uid: S.user.phone, title: firstText.replace(/\s+/g, " ").slice(0, 48), projectId: S.newChatProject || null, createdAt: Date.now(), updatedAt: Date.now(), messages: [] };
+  S.chatId = chat.id;
+  S.chats = [chat, ...S.chats];
+  S.newChatProject = null;
+  return chat;
+}
+
+async function addMsg(chat, msg) {
+  chat.messages = [...(chat.messages || []), msg];
+  chat.updatedAt = Date.now();
+  if (chat.messages.length === 1) await db.saveChat(chat).catch(dbErr);
+  else await db.pushMessage(chat.id, msg).catch(dbErr);
+  if (S.chatId === chat.id) renderChat(true);
+  renderDrawer();
+}
+
+function makeWork(chatId) {
+  const el = h("div", { class: "work" },
+    h("div", { class: "pv" }),
+    h("div", { class: "wb" },
+      h("div", { class: "ph" }, h("b", {}, "Thinking"), h("span", {})),
+      h("div", { class: "pb ind" }, h("i")),
+      h("div", { class: "note" }, "You can keep using pixelX while this runs.")));
+  return { chatId, el };
+}
+function setWork(phase, pct) {
+  if (!S.work) return;
+  const el = S.work.el;
+  $(".ph b", el).textContent = phase;
+  $(".ph span", el).textContent = pct == null ? "" : Math.round(pct * 100) + "%";
+  const pb = $(".pb", el);
+  pb.classList.toggle("ind", pct == null);
+  if (pct != null) $("i", pb).style.width = Math.round(pct * 100) + "%";
+}
+
+function buildHistory(chat, mode, text) {
+  const past = (chat.messages || []).slice(0, -1).slice(-10);
+  const out = past.map((m) => ({
+    role: m.role,
+    content: (m.text || "") + (m.media ? `\n(I made a ${m.media.type} for this.)` : ""),
+  })).filter((m) => m.content.trim());
+  out.push({ role: "user", content: text + (MODE_HINT[mode] || "") });
+  return out;
+}
+
+async function ask(convo) {
+  const r = await complete(S.api, [{ role: "system", content: SYSTEM_PROMPT }, ...convo], {
+    maxTokens: 4096,
+    onError: (e) => db.logEvent(S.user.phone, "AI: " + e.message),
+  });
+  db.trackUsage(r.provider, r.tokens).catch(() => {});
+  return r;
+}
+
+async function send(text, mode) {
+  const chat = ensureChat(text);
+  const userMsg = { id: uid(), role: "user", text, t: Date.now() };
+  await addMsg(chat, userMsg);
+
+  if (CREATOR_RE.test(text)) {
+    await addMsg(chat, { id: uid(), role: "assistant", text: CREATOR_REPLY, t: Date.now() });
+    db.addPrompt({ uid: S.user.phone, username: S.user.name, text: text.slice(0, 1000), kind: mode, result: "chat" }).catch(() => {});
+    return;
+  }
+
+  S.work = makeWork(chat.id);
+  renderChat(true);
+  paintComposer();
+  const promptId = await db.addPrompt({ uid: S.user.phone, username: S.user.name, text: text.slice(0, 1000), kind: mode, result: "pending" }).catch(() => null);
+  let rendering = false;
+  try {
+    let convo = buildHistory(chat, mode, text);
+    let attempts = 0;
+    let media = null, final = null, provider = "";
+    for (;;) {
+      setWork(attempts ? "Fixing the scene" : "Thinking", null);
+      const r = await ask(convo);
+      provider = r.provider;
+      const p = parseScene(r.text);
+      if (mode === "image") p.type = "image";
+      if (mode === "video") p.type = "video";
+      if (!p.code) {
+        if (p.truncated && attempts < 2) {
+          attempts++;
+          convo = [...convo, { role: "assistant", content: r.text.slice(0, 1500) }, { role: "user", content: "Your scene block was cut off. Send a shorter, complete scene block." }];
+          continue;
+        }
+        if (mode !== "auto" && attempts < 1) {
+          attempts++;
+          convo = [...convo, { role: "assistant", content: r.text.slice(0, 1500) }, { role: "user", content: "Please answer with the scene block as instructed." }];
+          continue;
+        }
+        final = { text: p.text || r.text };
+        break;
+      }
+      if (p.type === "video" && !videoSupported()) p.type = "image";
+      try {
+        rendering = true;
+        media = await renderScene(p);
+        rendering = false;
+        final = { text: p.text || (media.type === "video" ? "Here is your video." : "Here is your image."), media };
+        break;
+      } catch (e) {
+        rendering = false;
+        native.renderEnd();
+        db.logEvent(S.user.phone, "Render: " + e.message);
+        attempts++;
+        if (attempts >= 3) throw new Error("I could not finish that scene. Try a simpler idea.");
+        convo = [...convo, { role: "assistant", content: r.text.slice(0, 6000) }, { role: "user", content: `The scene failed: ${e.message}\nFix it and send the complete corrected scene block.` }];
+      }
+    }
+    const cost = final.media ? CREDIT_COST[final.media.type] : CREDIT_COST.chat;
+    db.charge(cost).catch(dbErr);
+    if (promptId) db.patchPrompt(promptId, { result: final.media ? final.media.type : "chat", provider }).catch(() => {});
+    S.work = null;
+    await addMsg(chat, { id: uid(), role: "assistant", text: final.text, media: final.media || null, t: Date.now() });
+  } catch (e) {
+    if (rendering) native.renderEnd();
+    const msg = e.code === "no_model" || e.code === "all_failed" ? "The AI is busy right now. Please try again in a moment." : e.message || "Something went wrong.";
+    db.logEvent(S.user.phone, "Send: " + (e.message || e));
+    if (promptId) db.patchPrompt(promptId, { result: "error" }).catch(() => {});
+    S.work = null;
+    await addMsg(chat, { id: uid(), role: "assistant", text: msg, error: true, t: Date.now() });
+  } finally {
+    S.work = null;
+    renderChat(false);
+    paintComposer();
+  }
+}
+
+async function renderScene(p) {
+  const isVideo = p.type === "video";
+  native.renderStart();
+  let lastNote = 0;
+  const onCanvas = (c) => {
+    if (!S.work) return;
+    $(".pv", S.work.el).append(c);
+    S.work.el.classList.add("has-pv");
+  };
+  try {
+    let out;
+    if (isVideo) {
+      out = await renderVideo({
+        code: p.code, duration: p.duration, orientation: p.orientation, onCanvas,
+        onProgress: (pct, label) => {
+          setWork(label, pct);
+          if (Date.now() - lastNote > 900) { lastNote = Date.now(); native.renderProgress(pct * 100, label); }
+        },
+      });
+    } else {
+      setWork("Rendering", null);
+      out = await renderImage({ code: p.code, orientation: p.orientation === "portrait" ? "square" : p.orientation, onCanvas });
+    }
+    setWork("Saving", null);
+    native.renderProgress(99, "Saving");
+    const name = `pixelX_${Date.now()}.${isVideo ? "mp4" : "png"}`;
+    const saved = await native.saveMedia(name, out.mime, out.blob, true);
+    S.mediaUrls[name] = saved.url;
+    return { type: isVideo ? "video" : "image", name, gallery: saved.gallery || "", dur: isVideo ? out.duration : 0, w: out.width, h: out.height };
+  } finally {
+    native.renderEnd();
+    if (S.work) { const pv = $(".pv", S.work.el); pv.innerHTML = ""; S.work.el.classList.remove("has-pv"); }
+  }
+}
+
+// ================================================================== init ===
+function init() {
+  buildSplash(); buildWelcome(); buildAuth(); buildLogs(); buildProfile(); buildPerms(); buildHome();
+  buildDrawer(); buildModal(); buildLock();
+  window.addEventListener("offline", () => toast("You are offline"));
+  startListeners();
+  runSplash();
+}
+init();

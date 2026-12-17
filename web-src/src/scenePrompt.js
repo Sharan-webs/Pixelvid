@@ -1,8 +1,9 @@
-// Parsing of the builder's reply. The instructions themselves live in brain.js and skills.json.
+import { APP_NAME } from "./config.js";
 
+// Appended to the person's message when they pick a mode in the app.
 export const MODE_HINT = {
-  image: "\n\n[Mode: the person wants an IMAGE.]",
-  video: "\n\n[Mode: the person wants a VIDEO.]",
+  image: '\n\n[The person chose Image mode: intent must be "image".]',
+  video: '\n\n[The person chose Video mode: intent must be "video".]',
 };
 
 export function parseScene(reply) {

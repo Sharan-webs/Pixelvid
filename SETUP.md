@@ -9,8 +9,9 @@ Android app (WebView UI + native bridge) for the pixelX 3D video generator.
 Build the APK with GitHub Actions using `build.yml` (see the chat instructions).
 Keys are never in this project: add the Gemini key in the admin website.
 
-## pixelx55c: the AI brain
-- `web-src/src/skills.json`  the skill library (36 skills). Edit or add skills here, no code changes needed.
-- `web-src/src/brain.js`     how the AI thinks: a director step (understands, plans, picks skills) then a builder step (writes the scene).
-- `web-src/src/audio.js`     procedural music (17 genres) and sound effects.
-- `web-src/src/engine.js`    the 3D renderer and video encoder (cinematic grade, noise, terrain, scatter, glow, camera helpers).
+## How the AI works (brain)
+- `web-src/src/brain.js`: the director. Plans like a creative director, obeys the person's instructions first, checks length, orientation, slide count and exact wording in plain code, repairs once.
+- `web-src/src/skills.js`: the skills it thinks with (story, design, motion, layout, palettes, beats, data, type, sound). Edit these to change its taste.
+- `web-src/src/kit.js` + `kitdraw.js`: the 2D motion engine. The AI writes a storyboard (data), the engine draws it.
+- `web-src/src/kitdoc.js`: the reference that tells the AI what the engine can draw.
+- Several skills are distilled from HeyGen's open source HyperFrames (Apache-2.0).

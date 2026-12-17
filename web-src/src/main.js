@@ -483,6 +483,9 @@ function buildHome() {
   $("#btnNew", el).onclick = () => newChat();
   $$(".chip", el).forEach((c) => (c.onclick = () => { S.mode = c.dataset.m; paintChips(); }));
   const inp = $("#inp", el);
+  const msgsBox = $("#msgs", el);
+  msgsBox.dataset.stick = "1";
+  msgsBox.addEventListener("scroll", () => { msgsBox.dataset.stick = msgsBox.scrollHeight - msgsBox.scrollTop - msgsBox.clientHeight < 140 ? "1" : "0"; }, { passive: true });
   inp.addEventListener("input", () => { inp.style.height = "42px"; inp.style.height = Math.min(130, Math.max(42, inp.scrollHeight)) + "px"; paintComposer(); });
   $("#btnSend", el).onclick = onSend;
 }
@@ -574,6 +577,11 @@ function openImage(url) {
   $(".ibtn", imgView).onclick = close;
   imgView.classList.add("on");
   layers.push(close);
+}
+
+function stick() {
+  const b = $("#msgs");
+  if (b && b.dataset.stick === "1") b.scrollTop = b.scrollHeight;
 }
 
 function renderChat(forceBottom) {
@@ -720,6 +728,7 @@ function setWork(phase, pct) {
   const pb = $(".pb", el);
   pb.classList.toggle("ind", pct == null);
   if (pct != null) $("i", pb).style.width = Math.round(pct * 100) + "%";
+  stick();
 }
 
 function buildHistory(chat, mode, text) {
@@ -744,6 +753,7 @@ async function send(text, mode) {
   }
 
   S.work = makeWork(chat.id);
+  try { new ResizeObserver(stick).observe(S.work.el); } catch (e) { /* older WebView: progress updates still scroll */ }
   renderChat(true);
   paintComposer();
   const promptId = await db.addPrompt({ uid: S.user.phone, username: S.user.name, text: text.slice(0, 1000), kind: mode, result: "pending" }).catch(() => null);

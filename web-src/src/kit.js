@@ -1,7 +1,7 @@
 // kit.js: the motion engine. It turns a storyboard (plain data) into frames on a canvas.
 // The AI never has to write drawing code: it describes scenes, this file draws them.
 import {
-  clamp, lerp, eo, eb, fin, hex, rgba, mix, lum, readable, setFont, wrap, fit, rr, icon, ICON_NAMES,
+  clamp, lerp, eo, eb, fin, hash, hex, rgba, mix, lum, readable, setFont, wrap, fit, rr, icon, ICON_NAMES,
   drawBg, bgColors, BG_KINDS, drawParticles, PARTICLE_KINDS, ILLUSTRATIONS, ILLUSTRATION_NAMES,
 } from "./kitdraw.js";
 
@@ -151,6 +151,7 @@ export function normalize(raw, W, H, duration) {
     scenes,
     music: { mood: pick(sb.music && sb.music.mood, MOODS, "calm"), volume: num(sb.music && sb.music.volume, 0.5, 0, 1) },
     progress: sb.progress !== false && scenes.length > 2,
+    look: { grade: pick(sb.look && sb.look.grade, ["none", "warm", "cool", "noir", "film"], "none"), grain: num(sb.look && sb.look.grain, 0, 0, 1) },
     still: !!sb.still,
     portrait: H > W * 1.1,
   };
@@ -642,6 +643,31 @@ function drawScene(ctx, S, sc, W, H, t, tg, ts) {
   }
 }
 
+function applyLook(ctx, look, W, H, t) {
+  if (look.grade === "none" && look.grain <= 0) return;
+  ctx.save();
+  if (look.grade === "warm" || look.grade === "film") { ctx.globalCompositeOperation = "soft-light"; ctx.fillStyle = look.grade === "film" ? "rgba(255,170,90,0.22)" : "rgba(255,150,70,0.32)"; ctx.fillRect(0, 0, W, H); }
+  else if (look.grade === "cool") { ctx.globalCompositeOperation = "soft-light"; ctx.fillStyle = "rgba(70,130,255,0.30)"; ctx.fillRect(0, 0, W, H); }
+  else if (look.grade === "noir") { ctx.globalCompositeOperation = "saturation"; ctx.fillStyle = "rgba(128,128,128,0.9)"; ctx.fillRect(0, 0, W, H); }
+  if (look.grade === "film" || look.grade === "noir") {
+    ctx.globalCompositeOperation = "source-over";
+    const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.72);
+    v.addColorStop(0, "rgba(0,0,0,0)");
+    v.addColorStop(1, "rgba(0,0,0,0.32)");
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (look.grain > 0) {
+    ctx.globalCompositeOperation = "source-over";
+    const f = Math.floor(t * 24), n = Math.round(260 * look.grain + 40), s = Math.max(1, Math.round(Math.min(W, H) / 700));
+    for (let i = 0; i < n; i++) {
+      ctx.fillStyle = hash(i, f) > 0.5 ? `rgba(255,255,255,${(0.05 + 0.1 * look.grain).toFixed(3)})` : `rgba(0,0,0,${(0.06 + 0.1 * look.grain).toFixed(3)})`;
+      ctx.fillRect(hash(i, f + 9) * W, hash(i, f + 17) * H, s, s);
+    }
+  }
+  ctx.restore();
+}
+
 export function drawFrame(ctx, S, W, H, t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
@@ -669,6 +695,7 @@ export function drawFrame(ctx, S, W, H, t) {
     drawScene(ctx, S, sc, W, H, t, S.still ? 4 : t + i * 3.7, S.still ? 5 : Math.max(0, t - sc.start));
     ctx.restore();
   }
+  applyLook(ctx, S.look, W, H, t);
   if (S.progress && !S.still) {
     const bh = Math.max(3, H * 0.008);
     ctx.fillStyle = rgba(S.pal.ink, 0.12);

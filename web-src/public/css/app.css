@@ -291,3 +291,46 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---- settings ---- */
+@keyframes pulse { 50% { opacity: 0.4; } }
+.btn.danger { background: rgba(255,138,138,0.12); color: var(--danger); border: 1px solid rgba(255,138,138,0.35); }
+.dr-foot b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dr-foot .ibtn { width: 40px; height: 40px; border-radius: 12px; color: var(--mute); }
+.dr-foot .ibtn svg { width: 21px; height: 21px; }
+.settings { position: fixed; inset: 0; background: var(--ink); z-index: 33; transform: translateX(100%); transition: transform 0.5s var(--ease); display: flex; flex-direction: column; font-family: "Manrope", system-ui, sans-serif; }
+.settings.on { transform: none; }
+.settings .body { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 18px 40px; max-width: 640px; width: 100%; margin: 0 auto; }
+.avatar.big { width: 58px; height: 58px; font-size: 23px; flex: none; }
+.set-profile { display: flex; align-items: center; gap: 16px; padding: 14px 4px 6px; }
+.set-profile b { display: block; font-size: 21px; font-weight: 800; letter-spacing: -0.03em; }
+.set-profile small { color: var(--mute); font-size: 13.5px; font-weight: 500; }
+.set-sec { margin: 26px 6px 10px; font-size: 12px; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; color: var(--mute); }
+.set-group { border-radius: 22px; border: 1px solid var(--line); background: var(--card); overflow: hidden; }
+.set-row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 15px 16px; text-align: left; border-top: 1px solid var(--line); transition: background 0.2s; }
+.set-row:first-child { border-top: 0; }
+.set-row:active { background: var(--card-2); }
+.set-row .ri { width: 40px; height: 40px; border-radius: 13px; background: var(--card-2); display: grid; place-items: center; color: var(--accent); flex: none; }
+.set-row .ri svg { width: 20px; height: 20px; }
+.set-row .rt { flex: 1; min-width: 0; }
+.set-row .rt b { display: block; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+.set-row .rt small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--mute); font-weight: 500; line-height: 1.4; }
+.set-row .rc { display: flex; align-items: center; gap: 8px; color: var(--mute); flex: none; max-width: 40%; }
+.set-row .rc em { font-style: normal; font-size: 14px; font-weight: 600; color: var(--text); max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-row .rc i svg { width: 18px; height: 18px; display: block; }
+.set-row.danger .ri { color: var(--danger); background: rgba(255,138,138,0.1); }
+.set-row.danger .rt b { color: var(--danger); }
+.set-credits { border-radius: 24px; border: 1px solid var(--line); background: linear-gradient(160deg, #151a26, #0f1218); padding: 20px 20px 18px; }
+.sc-top { display: flex; align-items: center; justify-content: space-between; }
+.sc-lbl { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--mute); }
+.sc-lbl i svg { width: 18px; height: 18px; display: block; color: var(--accent); }
+.sc-live { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: #7ee0b2; }
+.sc-live i { width: 7px; height: 7px; border-radius: 50%; background: #7ee0b2; box-shadow: 0 0 10px #7ee0b2; animation: pulse 2s infinite; }
+.sc-big { margin-top: 14px; font-size: 46px; font-weight: 800; letter-spacing: -0.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+.sc-big span { font-size: 24px; font-weight: 600; color: var(--mute); letter-spacing: -0.02em; }
+.sc-bar { height: 7px; border-radius: 7px; background: var(--card-2); overflow: hidden; margin-top: 18px; }
+.sc-bar i { display: block; height: 100%; border-radius: 7px; background: linear-gradient(90deg, var(--accent), #d4dfff); transition: width 0.6s var(--ease); }
+.sc-bar.low i { background: linear-gradient(90deg, var(--danger), #ffc2c2); }
+.sc-sub { margin-top: 12px; font-size: 13.5px; color: var(--text); font-weight: 600; }
+.sc-costs { margin-top: 6px; font-size: 12.5px; color: var(--mute); font-weight: 500; }
+.set-foot { margin: 28px 0 0; text-align: center; font-size: 12px; color: #5a6372; font-weight: 600; letter-spacing: 0.04em; }

@@ -111,6 +111,17 @@ export const toast = (m) => {
   if (A) A.toast(m);
 };
 export const openUri = (uri, mime) => A && A.openUri(uri, mime);
+export function openLink(url) {
+  if (A && A.openLink) A.openLink(url);
+  else window.open(url, "_blank");
+}
+/** Clears the phone-side cache and temp files. Returns { freedBytes }. */
+export function refreshApp() {
+  if (A && A.refreshApp) {
+    try { return JSON.parse(A.refreshApp()); } catch (e) { return { freedBytes: 0 }; }
+  }
+  return { freedBytes: 0 };
+}
 
 function u8ToB64(u8) {
   let s = "";

@@ -2,6 +2,7 @@ import { initializeApp } from "firebase/app";
 import {
   initializeFirestore, doc, collection, onSnapshot, setDoc, updateDoc, addDoc, getDoc,
   query, where, orderBy, limit, serverTimestamp, increment, arrayUnion, runTransaction,
+  getDocs, writeBatch,
 } from "firebase/firestore";
 import { FIREBASE_CONFIG, HEARTBEAT_MS } from "./config.js";
 
@@ -65,6 +66,34 @@ export function onProjects(uid, cb, err) {
   const q = query(collection(db, "projects"), where("uid", "==", uid));
   return onSnapshot(q, (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => err && err(e));
 }
+/** Permanently deletes every chat that belongs to this person. Returns how many were removed. */
+export async function deleteAllChats(uid) {
+  const snap = await getDocs(query(collection(db, "chats"), where("uid", "==", uid)));
+  let n = 0;
+  for (let i = 0; i < snap.docs.length; i += 400) {
+    const batch = writeBatch(db);
+    snap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+    n += Math.min(400, snap.docs.length - i);
+  }
+  return n;
+}
+
+/** Changes the username, at most `max` times per calendar month. Throws Error("limit") when used up. */
+export function changeUsername(id, name, max = 2) {
+  const month = today().slice(0, 7);
+  const ref = doc(db, "users", id);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error("missing");
+    const nc = snap.data().nameChanges || {};
+    const used = nc.month === month ? nc.count || 0 : 0;
+    if (used >= max) throw new Error("limit");
+    tx.update(ref, { name, nameChanges: { month, count: used + 1 } });
+    return { month, count: used + 1 };
+  });
+}
+
 export const saveChat = (chat) => setDoc(doc(db, "chats", chat.id), clean(chat), { merge: true });
 export const pushMessage = (chatId, msg, patch = {}) =>
   updateDoc(doc(db, "chats", chatId), {

@@ -11,6 +11,7 @@ storyboard = {
   palette: { bg, bg2, ink, mute, accent, accent2 }  // six #rrggbb colours. ink = main text, mute = softer text, accent and accent2 = highlights
   music: { mood: "calm"|"cinematic"|"epic"|"dark"|"happy"|"mystery"|"none", volume: 0..1 },
   progress: true | false,           // thin progress bar at the bottom
+  look: { grade: "none"|"warm"|"cool"|"noir"|"film", grain: 0..1 },   // optional film look for cinematic work: colour grade and film grain
   scenes: [ scene, ... ]
 }
 

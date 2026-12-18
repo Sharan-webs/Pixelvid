@@ -8,7 +8,7 @@ service cloud.firestore {
     }
     match /chats/{id} {
       allow read, create, update: if true;
-      allow delete: if false;
+      allow delete: if true;
     }
     match /projects/{id} {
       allow read, create, update: if true;

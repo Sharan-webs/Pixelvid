@@ -400,7 +400,7 @@ function evaluate() {
 function startListeners() {
   db.onApi((d) => { S.api = d; S.ready.api = true; evaluate(); }, dbErr);
   db.onApp((d) => { S.appCfg = d; S.ready.app = true; evaluate(); }, dbErr);
-  db.onCredits((d) => { S.credits = d; S.ready.credits = true; evaluate(); }, dbErr);
+  db.onCredits((d) => { S.credits = d; S.ready.credits = true; evaluate(); renderSettings(); }, dbErr);
   db.onLatestUpdate((u) => { if (u) handleUpdate(u); }, dbErr);
 }
 
@@ -440,10 +440,10 @@ function openModal({ title, text, input, dismissible = true, buttons = [], onClo
   box.append(h("h3", {}, title));
   if (text) box.append(h("p", {}, text));
   let field;
-  if (input) { field = h("input", { class: "field", type: "text", maxlength: "40", placeholder: input.placeholder || "" }); box.append(field); }
+  if (input) { field = h("input", { class: "field", type: "text", maxlength: "40", placeholder: input.placeholder || "", value: input.value || "" }); box.append(field); }
   if (buttons.length) {
     const row = h("div", { class: "btns" });
-    buttons.forEach((b) => row.append(h("button", { class: "btn " + (b.primary ? "primary" : "ghost"), onclick: () => { const keep = b.onClick && b.onClick(field ? field.value : ""); if (!b.keepOpen && keep !== false) close(); } }, b.label)));
+    buttons.forEach((b) => row.append(h("button", { class: "btn " + (b.danger ? "danger" : b.primary ? "primary" : "ghost"), onclick: () => { const keep = b.onClick && b.onClick(field ? field.value : ""); if (!b.keepOpen && keep !== false) close(); } }, b.label)));
     box.append(row);
   }
   modalWrap.append(box);
@@ -451,6 +451,173 @@ function openModal({ title, text, input, dismissible = true, buttons = [], onClo
   if (dismissible) layers.push(close);
   else layers.push(() => {}); // swallow back button for forced dialogs
   return close;
+}
+
+// ============================================================ settings ===
+
+const NAME_CHANGES_PER_MONTH = 2;
+const ADMIN_INSTAGRAM = "https://www.instagram.com/_sharan.in/";
+let settingsEl = null;
+
+function nameChangesLeft() {
+  const nc = (S.user && S.user.nameChanges) || {};
+  const used = nc.month === db.today().slice(0, 7) ? nc.count || 0 : 0;
+  return Math.max(0, NAME_CHANGES_PER_MONTH - used);
+}
+function creditNumbers() {
+  const c = S.credits || {};
+  const used = c.day === db.today() ? c.used || 0 : 0;
+  const limit = c.limit || 0;
+  return { used, limit, unlimited: !limit, left: limit ? Math.max(0, limit - used) : Infinity };
+}
+const num = (n) => Number(n || 0).toLocaleString("en-US");
+
+// Live facts the AI may use when the person asks about their account in chat.
+function appFacts() {
+  const cr = creditNumbers();
+  return [
+    `Username: ${S.user ? S.user.name : "unknown"}`,
+    cr.unlimited ? `Credits today: ${cr.used} used, no daily limit is set, so usage is unlimited` : `Credits today: ${cr.used} used of ${cr.limit}, ${cr.left} left (the daily credit resets every day)`,
+    `Credit costs per request: chat ${CREDIT_COST.chat}, image ${CREDIT_COST.image}, video ${CREDIT_COST.video}`,
+    `Username changes left this month: ${nameChangesLeft()} of ${NAME_CHANGES_PER_MONTH}`,
+    `Saved chats: ${S.chats.length}`,
+    `Today's date: ${db.today()}`,
+  ].join("\n");
+}
+
+function buildSettings() {
+  settingsEl = h("div", { class: "settings" });
+  app.append(settingsEl);
+}
+function openSettings() {
+  closeDrawer();
+  renderSettings();
+  settingsEl.classList.add("on");
+  if (!layers.includes(closeSettings)) layers.push(closeSettings);
+  if (S.user) db.getUser(S.user.phone).then((u) => { if (u) { S.user = { ...S.user, ...u }; renderSettings(); } }).catch(() => {});
+}
+function closeSettings() {
+  if (!settingsEl) return;
+  settingsEl.classList.remove("on");
+  const i = layers.indexOf(closeSettings);
+  if (i >= 0) layers.splice(i, 1);
+}
+
+function setRow(iconName, title, sub, onclick, opts = {}) {
+  return h("button", { class: "set-row" + (opts.danger ? " danger" : ""), onclick },
+    h("span", { class: "ri", html: icon(iconName) }),
+    h("span", { class: "rt" }, h("b", {}, title), sub ? h("small", {}, sub) : null),
+    h("span", { class: "rc" }, opts.value ? h("em", {}, opts.value) : null, h("i", { html: icon(opts.right || "chevron") })));
+}
+
+function renderSettings() {
+  if (!settingsEl) return;
+  const old = $(".body", settingsEl);
+  const keep = old ? old.scrollTop : 0;
+  settingsEl.innerHTML = "";
+  const name = S.user ? S.user.name : "";
+  const cr = creditNumbers();
+  const pct = cr.unlimited ? 0 : Math.min(100, (cr.used / cr.limit) * 100);
+  const low = !cr.unlimited && cr.left <= cr.limit * 0.15;
+  settingsEl.append(h("div", { class: "hbar" },
+    h("button", { class: "ibtn", html: icon("back"), onclick: closeSettings, "aria-label": "Back" }),
+    h("div", { class: "ttl" }, "Settings"),
+    h("div", { style: "width:44px" })));
+  const body = h("div", { class: "body" });
+  body.append(
+    h("div", { class: "set-profile" },
+      h("div", { class: "avatar big" }, (name[0] || "?").toUpperCase()),
+      h("div", {}, h("b", {}, name), h("small", {}, "pixelX account"))),
+
+    h("div", { class: "set-sec" }, "Usage"),
+    h("div", { class: "set-credits" },
+      h("div", { class: "sc-top" }, h("span", { class: "sc-lbl" }, h("i", { html: icon("coin") }), "My credits"), h("span", { class: "sc-live" }, h("i", {}), "Live")),
+      h("div", { class: "sc-big" }, num(cr.used), cr.unlimited ? h("span", {}, " used today") : h("span", {}, "/" + num(cr.limit))),
+      h("div", { class: "sc-bar" + (low ? " low" : "") }, h("i", { style: "width:" + (cr.unlimited ? 100 : pct) + "%" })),
+      h("div", { class: "sc-sub" }, cr.unlimited ? "No daily limit is set" : num(cr.left) + " left today. Resets every day."),
+      h("div", { class: "sc-costs" }, `Chat ${CREDIT_COST.chat}  \u00b7  Image ${CREDIT_COST.image}  \u00b7  Video ${CREDIT_COST.video}`)),
+
+    h("div", { class: "set-sec" }, "Account"),
+    h("div", { class: "set-group" },
+      setRow("user", "Username", nameChangesLeft() + " of " + NAME_CHANGES_PER_MONTH + " changes left this month", changeName, { value: name, right: "pencil" })),
+
+    h("div", { class: "set-sec" }, "Data and storage"),
+    h("div", { class: "set-group" },
+      setRow("refresh", "Refresh app", "Clear cache and temporary files to keep it fast", refreshApp),
+      setRow("trash", "Delete chat history", "Permanently remove every chat", deleteHistory, { danger: true })),
+
+    h("div", { class: "set-sec" }, "Support"),
+    h("div", { class: "set-group" },
+      setRow("camera", "Contact admin", "@_sharan.in on Instagram", () => native.openLink(ADMIN_INSTAGRAM), { right: "open" })),
+
+    h("div", { class: "set-foot" }, "pixelX"));
+  settingsEl.append(body);
+  body.scrollTop = keep;
+}
+
+function changeName() {
+  const left = nameChangesLeft();
+  if (left <= 0) {
+    openModal({ title: "No changes left", text: "You can change your username " + NAME_CHANGES_PER_MONTH + " times a month. Try again next month.", buttons: [{ label: "OK", primary: true }] });
+    return;
+  }
+  const close = openModal({
+    title: "Change username",
+    text: left + " of " + NAME_CHANGES_PER_MONTH + " changes left this month.",
+    input: { placeholder: "New username", value: S.user.name },
+    buttons: [
+      { label: "Cancel" },
+      { label: "Save", primary: true, keepOpen: true, onClick: async (v) => {
+        const next = v.replace(/\s+/g, " ").trim();
+        if (next.length < 2 || next.length > 24 || !/^[\p{L}\p{N} ._-]+$/u.test(next)) { toast("Use 2 to 24 letters, numbers, spaces, . _ or -"); return; }
+        if (next === S.user.name) { toast("That is already your username"); return; }
+        try {
+          const r = await db.changeUsername(S.user.phone, next, NAME_CHANGES_PER_MONTH);
+          S.user = { ...S.user, name: next, nameChanges: r };
+          try { localStorage.setItem("px_profile", JSON.stringify({ phone: S.user.phone, name: next })); } catch (e) { /* ignore */ }
+          close(); renderSettings(); renderDrawer(); toast("Username changed");
+        } catch (e) {
+          toast(e.message === "limit" ? "No changes left this month" : "Could not change it. Check your connection.");
+        }
+      } },
+    ],
+  });
+}
+
+function deleteHistory() {
+  if (S.work) { toast("Wait for the current work to finish"); return; }
+  const close = openModal({
+    title: "Delete all chat history?",
+    text: "This permanently deletes every chat in your account. It cannot be undone. Your credits and username stay the same.",
+    buttons: [
+      { label: "Cancel" },
+      { label: "Delete everything", danger: true, keepOpen: true, onClick: async () => {
+        try {
+          const n = await db.deleteAllChats(S.user.phone);
+          close();
+          S.chats = [];
+          newChat();
+          renderSettings();
+          toast(n ? "Chat history deleted" : "There was no chat history");
+        } catch (e) {
+          close();
+          toast("Could not delete. Check your connection and try again.");
+        }
+      } },
+    ],
+  });
+}
+
+async function refreshApp() {
+  if (S.work) { toast("Wait for the current work to finish"); return; }
+  toast("Refreshing...");
+  try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } } catch (e) { /* ignore */ }
+  try { sessionStorage.clear(); } catch (e) { /* ignore */ }
+  const r = native.refreshApp();
+  renderChat(false);
+  renderDrawer();
+  const mb = (r.freedBytes || 0) / 1048576;
+  toast(mb >= 0.05 ? "Refreshed. Freed " + mb.toFixed(1) + " MB" : "Refreshed. Your app is clean and fast");
 }
 
 // ================================================================== home ===
@@ -521,7 +688,7 @@ function startSession() {
   const id = S.user.phone;
   S.session = {
     unsubs: [
-      db.onUser(id, (u) => { if (u) { S.user = { ...S.user, ...u }; evaluate(); } }, dbErr),
+      db.onUser(id, (u) => { if (u) { S.user = { ...S.user, ...u }; evaluate(); renderDrawer(); renderSettings(); } }, dbErr),
       db.onChats(id, (list) => { S.chats = list; renderDrawer(); if (S.screen === "home") renderChat(false); }, dbErr),
       db.onProjects(id, (list) => { S.projects = list; if (sheetEl && sheetEl.classList.contains("on")) renderSheet(); }, dbErr),
     ],
@@ -636,11 +803,12 @@ function buildDrawer() {
     </div>
     <div class="dr-sec">Chat history</div>
     <div class="dr-list" id="drList"></div>
-    <div class="dr-foot"><div class="avatar" id="drAv"></div><b id="drName"></b></div>` });
+    <div class="dr-foot"><div class="avatar" id="drAv"></div><b id="drName"></b><button class="ibtn" id="drSet" aria-label="Settings">${icon("gear")}</button></div>` });
   sheetEl = h("div", { class: "sheet" });
   app.append(scrimEl, drawerEl, sheetEl);
   scrimEl.onclick = closeDrawer;
   $("#drNew", drawerEl).onclick = () => newChat();
+  $("#drSet", drawerEl).onclick = () => openSettings();
   $("#drProj", drawerEl).onclick = () => { sheetState = { view: "list", project: null }; renderSheet(); openSheet(); };
 }
 function openDrawer() { renderDrawer(); drawerEl.classList.add("on"); scrimEl.classList.add("on"); if (!layers.includes(closeDrawer)) layers.push(closeDrawer); }
@@ -763,7 +931,7 @@ async function send(text, mode) {
     let provider = "";
     setWork("Thinking", null);
     const out = await think({
-      api: S.api, convo, text, mode,
+      api: S.api, convo, text, mode, facts: appFacts(),
       onStatus: (s) => setWork(s, null),
       onUsage: (r) => { provider = r.provider || provider; db.trackUsage(r.provider, r.tokens).catch(() => {}); },
       onError: (e) => db.logEvent(S.user.phone, "AI: " + e.message),
@@ -850,7 +1018,7 @@ async function renderScene(p) {
 // ================================================================== init ===
 function init() {
   buildSplash(); buildWelcome(); buildAuth(); buildLogs(); buildProfile(); buildPerms(); buildHome();
-  buildDrawer(); buildModal(); buildLock();
+  buildDrawer(); buildModal(); buildLock(); buildSettings();
   window.addEventListener("offline", () => toast("You are offline"));
   startListeners();
   startPresence();

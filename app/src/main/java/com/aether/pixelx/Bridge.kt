@@ -270,6 +270,43 @@ class Bridge(private val activity: MainActivity, private val webView: WebView) {
             .toString()
     }
 
+    /** Opens a web link (for example an Instagram profile) in the matching app or the browser. */
+    @JavascriptInterface
+    fun openLink(url: String) {
+        main.post {
+            try {
+                val u = Uri.parse(url)
+                if (u.scheme != "https") return@post
+                activity.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {
+                Toast.makeText(activity, "No app found to open this link", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun sizeOf(f: File): Long = if (f.isDirectory) (f.listFiles() ?: emptyArray()).sumOf { sizeOf(it) } else f.length()
+
+    /** Clears the web cache and temporary files (never saved videos or images). Returns the bytes freed. */
+    @JavascriptInterface
+    fun refreshApp(): String {
+        var freed = 0L
+        try {
+            listOfNotNull(activity.cacheDir, activity.externalCacheDir).forEach { dir ->
+                dir.listFiles()?.forEach { f ->
+                    val n = f.name.lowercase()
+                    if (n.contains("webview") || n.contains("chromium")) return@forEach // the web view cleans its own cache below
+                    freed += sizeOf(f)
+                    f.deleteRecursively()
+                }
+            }
+        } catch (_: Exception) {}
+        main.post {
+            try { webView.clearCache(true) } catch (_: Exception) {}
+            Runtime.getRuntime().gc()
+        }
+        return JSONObject().put("freedBytes", freed).toString()
+    }
+
     @JavascriptInterface
     fun openUri(uri: String, mime: String) {
         main.post {

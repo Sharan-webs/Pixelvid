@@ -20,7 +20,13 @@ const SIZES = { portrait: [720, 1280], landscape: [1280, 720], square: [720, 720
 const MAX_SECONDS = 180;
 
 // ------------------------------------------------------------------ prompts --
-function directorSystem() {
+const APP_GUIDE = `HOW THE APP WORKS (answer questions about the app from this and from LIVE FACTS)
+- The menu (three bars, top left) lists chats and projects. At the bottom, next to the username, a gear button opens Settings.
+- Settings has: Username (can be changed twice per calendar month), My credits (used out of the daily limit, updated live), Refresh app (clears cache and temporary files), Delete chat history (permanently removes every chat), and Contact admin (Instagram @_sharan.in).
+- Credits are a shared daily amount set by the admin and reset every day. Each chat message, image and video uses credits as listed in the facts. If no daily limit is set, usage is unlimited.
+- When the person asks about their credits, limit, username, history or how to do something in the app, answer directly and exactly from LIVE FACTS (intent "chat"). Never guess a number that is not in the facts.`;
+
+function directorSystem(facts = "") {
   return `You are ${APP_NAME} AI, the assistant inside the ${APP_NAME} app. You chat with people, and you create videos and images by planning them the way a human creative director would. You think carefully, you listen, and you deliver exactly what the person asked for.
 
 WHAT THE APP CAN DO
@@ -32,6 +38,7 @@ HOW YOU ANSWER
 Reply with ONE JSON object and nothing else (no markdown fences, no text around it). Fields, in this order:
 {
   "analysis": text,        // your private thinking, following HOW A DIRECTOR THINKS. 120 to 450 words for videos and images. Under 40 words for plain chat.
+  "skillCheck": text,      // after reading every skill below: one short line per skill group naming the single most important thing it changes in THIS job. 60 to 220 words. Empty for plain chat.
   "intent": "chat" | "video" | "image",
   "detail": "none" | "some" | "full",    // how much the person specified: nothing, some details, or a full brief or script
   "instructions": [ { "kind": "length"|"orientation"|"slides"|"text"|"style"|"colour"|"language"|"content"|"audio"|"other", "text": text } ],   // every explicit requirement the person gave, one per item
@@ -41,6 +48,9 @@ Reply with ONE JSON object and nothing else (no markdown fences, no text around 
   "storyboard": object | null,     // required when renderStyle is motion2d
   "sceneBrief": text | null        // required when renderStyle is scene3d: a precise brief for the 3D programmer: objects, colours, lights, camera moves, timing, any text, mood, length and orientation
 }
+
+READ EVERYTHING FIRST
+Before you decide anything, read every skill and reference below in full. Apply every skill that is relevant to this job. The person's own instructions still outrank all of them.
 
 DECIDING
 - Decide the intent from the meaning of the message, not from keywords. If the message ends with a bracketed note that the person chose Video or Image mode, intent must match it.
@@ -56,7 +66,9 @@ ${skillsFor("motion2d").join("\n\n")}
 
 ${SKILLS.scene3d}
 
-${STORYBOARD_DOC}`;
+${STORYBOARD_DOC}
+
+${APP_GUIDE}${facts ? "\n\nLIVE FACTS (real time, exact)\n" + facts : ""}`;
 }
 
 const API3D_DOC = `THE CODE CONTRACT
@@ -182,7 +194,24 @@ function screenText(S) {
 }
 
 // compares the storyboard with what the person asked; fixes what code can fix, lists the rest
-export function enforce(sb, text, intent, fixedOrientation) {
+function qualityReview(S) {
+  const issues = [];
+  const n = S.scenes.length;
+  if (n >= 3) {
+    const sig = (sc) => sc.layers.map((l) => l.type).sort().join("+") + "|" + sc.backdrop.map((b) => b.name || b.kind).sort().join("+");
+    for (let i = 2; i < n; i++) {
+      if (sig(S.scenes[i]) === sig(S.scenes[i - 1]) && sig(S.scenes[i]) === sig(S.scenes[i - 2])) { issues.push(`Scenes ${i - 1} to ${i + 1} use the same layout. Vary them so the video does not feel repetitive.`); break; }
+    }
+    const DATA = new Set(["stat", "bars", "columns", "line", "donut", "steps", "compare", "timeline", "icons", "quote"]);
+    const visual = S.scenes.filter((sc) => sc.backdrop.length || sc.layers.some((l) => DATA.has(l.type))).length;
+    if (visual / n < 0.6) issues.push("Too many scenes are only text on a flat background. At least 60% of scenes need artwork, particles, a chart or a diagram so the video does not feel like a slideshow.");
+  }
+  const first = S.scenes[0] && S.scenes[0].layers.find((l) => l.type === "title" || l.type === "text");
+  if (first && /^(introduction|intro|overview|welcome|agenda)\.?$/i.test(first.text.trim())) issues.push(`The opening scene is titled "${first.text}". Open with a hook instead.`);
+  return issues;
+}
+
+export function enforce(sb, text, intent, fixedOrientation, opts = {}) {
   const issues = [];
   const c = extractConstraints(text);
   if (!sb || typeof sb !== "object") return { sb, issues: ["The storyboard is missing."], constraints: c };
@@ -205,6 +234,7 @@ export function enforce(sb, text, intent, fixedOrientation) {
   if (c.slides && intent !== "image" && S.scenes.length !== c.slides) issues.push(`The person asked for exactly ${c.slides} slides or scenes but the storyboard has ${S.scenes.length}. Count every scene, including any title or closing scene.`);
   const on = flat(screenText(S));
   c.quoted.forEach((q) => { if (!on.includes(flat(q))) issues.push(`The person gave this exact wording and it must appear on screen word for word: "${q.slice(0, 200)}"`); });
+  if (opts.quality && intent !== "image") qualityReview(S).forEach((i) => issues.push(i));
   // reading time: a scene must hold long enough for its words
   S.scenes.forEach((sc, i) => {
     const words = flat(screenText({ scenes: [sc] })).split(" ").filter(Boolean).length;
@@ -236,8 +266,8 @@ const kitCode = "return api.kit.play(api, scene, camera, THREE, api.data);";
  * convo: [{role, content}] with the person's newest message last.
  * Returns { kind: "chat", text } or { kind: "media", text, scene, repair(errorMessage) }.
  */
-export async function think({ api, convo, text, mode, onStatus = () => {}, onUsage, onError }) {
-  const base = [{ role: "system", content: directorSystem() }, ...trimHistory(convo)];
+export async function think({ api, convo, text, mode, facts = "", onStatus = () => {}, onUsage, onError }) {
+  const base = [{ role: "system", content: directorSystem(facts) }, ...trimHistory(convo)];
   onStatus("Understanding your idea");
   let { json: plan, raw } = await callJson(api, base, { onUsage, onError });
   if (!plan) return { kind: "chat", text: String(raw || "").replace(/[{}"]/g, "").slice(0, 1200) || "Sorry, I could not do that. Please try again." };
@@ -255,14 +285,15 @@ export async function think({ api, convo, text, mode, onStatus = () => {}, onUsa
 
   // ---- 2D motion graphics: enforce, repair once, build
   onStatus("Checking every detail");
-  let checked = enforce(plan.storyboard, text, intent, plan.storyboard && plan.storyboard.orientation);
+  const quality = plan.detail !== "full";
+  let checked = enforce(plan.storyboard, text, intent, plan.storyboard && plan.storyboard.orientation, { quality });
   if (checked.issues.length) {
     onStatus("Refining the plan");
     const fixMsg = `Check against the person's instructions found these problems:\n- ${checked.issues.join("\n- ")}\n\nReturn the complete corrected JSON object (same fields as before, with the storyboard fixed). Keep everything that was already right. Nothing else.`;
     try {
       const again = await callJson(api, [...base, { role: "assistant", content: JSON.stringify(plan).slice(0, 12000) }, { role: "user", content: fixMsg }], { onUsage, onError });
       if (again.json && again.json.storyboard) {
-        const c2 = enforce(again.json.storyboard, text, intent, checked.sb.orientation);
+        const c2 = enforce(again.json.storyboard, text, intent, checked.sb.orientation, { quality });
         if (c2.issues.length <= checked.issues.length) { checked = c2; plan = { ...plan, ...again.json, reply: again.json.reply || plan.reply }; }
       }
     } catch (e) { /* keep the first plan */ }

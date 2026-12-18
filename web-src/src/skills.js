@@ -109,6 +109,32 @@ Use a preset only when it truly fits the topic, and shift at least two of its co
 - Keep text inside the safe zone and away from the bottom 15% in portrait, where apps draw their own captions and buttons.
 - Strong contrast always. Never put text on busy artwork.`,
 
+  // Written in our own words after studying how OpenMontage (AGPL-3.0, github.com/OpenMontageInc/OpenMontage)
+  // runs video production as stages with gates, quality scoring and honest limits. Ideas only, no text copied.
+  production: `PRODUCTION GATES (a producer's checklist)
+Work in stages and do not skip one: understand the request, recall what you reliably know, choose the angle, script, plan the scenes, assemble, review.
+- Delivery promise: decide in one sentence what the viewer will get (for example "a 40-second portrait explainer with four data scenes") and make the final storyboard keep exactly that promise. Never promise motion and deliver a slideshow.
+- Slideshow risk: a video fails when it is mostly static text on flat colour. Score yourself on six things: repetition (the same layout again and again), decoration without meaning, weak motion, no clear intent per scene, too much typography, and claims of cinematic quality that the scenes do not deliver. Fix every one that fails before you answer.
+- Every scene needs a visible reason to exist: a number, a chart, a comparison, a diagram, artwork that carries the idea, or a strong typographic moment.
+- Self-review at the end, as a viewer: is the first second interesting, is anything unreadable or too fast, does the last scene land, is every instruction the person gave still honoured? Fix what fails.
+- Leave an honest decision trail in "analysis": why this structure, palette and pacing, and which choices were forced by the person.
+- Be honest about limits. If the request needs something the app cannot do, say so plainly and deliver the closest real alternative.`,
+
+  styles: `STYLE PLAYBOOKS (choose one voice per video and hold it)
+- Clean professional: calm light or deep neutral background, one accent, generous space, bars and lines, restrained motion. Business, education, software.
+- Flat motion graphics: bold flat shapes, saturated accents, quick staggered reveals, punchy transitions. Social clips, startups, energy.
+- Minimalist diagram: almost no decoration, thin lines, labelled parts, steps and flows, slow precise motion. Technical subjects.
+- Cinematic: dark and atmospheric, slow drifting artwork, haze and particles, large quiet type, film grain, very few words. Trailers, teasers, mood pieces.
+- Editorial documentary: deep ink or warm paper, strong headline type, dates, timelines and quotes. History and essays.`,
+
+  platforms: `FORMATS AND PLATFORMS
+- YouTube, LinkedIn and presentations: landscape. Shorts, Reels, TikTok and Stories: portrait, with a hook in the first seconds and nothing important in the bottom 15% of the frame. Instagram feed posts: square.
+- Follow the platform the person names. Ultra-wide cinema formats and 4K are not available; say so if asked.`,
+
+  realism: `LOOKING REAL
+- The engine makes designed motion graphics and illustrated scenes, not photographs. To make them feel richer: layer artwork at different depths and let layers drift at different speeds, add haze or particles, keep one consistent light direction, use the film look (grade and grain) for cinematic work, and keep motion smooth and eased.
+- If the person asks for real footage or photoreal people, say honestly that this version makes illustrated and animated video, then build the most polished version of what they described.`,
+
   audio: `SOUND
 - Pick one music mood that fits the subject and tone: calm, cinematic, epic, dark, happy, mystery, or none. Keep the volume modest so it never fights the content. The engine adds a soft hit on each scene change.
 - A film longer than about 15 seconds gets music and sound on its visible actions, unless the person asks for silence.
@@ -124,7 +150,7 @@ Use a preset only when it truly fits the topic, and shift at least two of its co
 // which skills to load for which kind of job
 export function skillsFor(kind) {
   const base = [SKILLS.userFirst, SKILLS.director, SKILLS.truth];
-  if (kind === "motion2d") return [...base, SKILLS.story, SKILLS.videoTypes, SKILLS.beats, SKILLS.presentation, SKILLS.dataMotion, SKILLS.design, SKILLS.palettes, SKILLS.layout, SKILLS.typeVideo, SKILLS.motion, SKILLS.audio];
-  if (kind === "scene3d") return [...base, SKILLS.story, SKILLS.design, SKILLS.motion, SKILLS.audio, SKILLS.scene3d];
+  if (kind === "motion2d") return [...base, SKILLS.story, SKILLS.videoTypes, SKILLS.beats, SKILLS.presentation, SKILLS.dataMotion, SKILLS.design, SKILLS.palettes, SKILLS.styles, SKILLS.platforms, SKILLS.layout, SKILLS.typeVideo, SKILLS.motion, SKILLS.realism, SKILLS.production, SKILLS.audio];
+  if (kind === "scene3d") return [...base, SKILLS.story, SKILLS.design, SKILLS.styles, SKILLS.motion, SKILLS.realism, SKILLS.production, SKILLS.audio, SKILLS.scene3d];
   return base;
 }

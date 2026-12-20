@@ -125,6 +125,7 @@ export function normalize(raw, W, H, duration) {
       width: pick(s.width, ["narrow", "auto", "wide"], "auto"),
       layers: arr(s.layers, 9).map(layer).filter(Boolean),
       custom: typeof s.custom === "string" ? s.custom.slice(0, 4000) : "",
+      narration: str(s.narration, 480),
     };
   });
   if (!scenes.length) scenes.push({ start: 0, transition: "cut", bg: { kind: "gradient" }, backdrop: [], anchor: "center", align: "center", width: "auto", layers: [{ type: "title", text: str(sb.title, 80) || "pixelX", sub: "", size: "l", delay: 0.2, anim: "rise", color: "" }], custom: "" });
@@ -151,6 +152,7 @@ export function normalize(raw, W, H, duration) {
     scenes,
     music: { mood: pick(sb.music && sb.music.mood, MOODS, "calm"), volume: num(sb.music && sb.music.volume, 0.5, 0, 1) },
     progress: sb.progress !== false && scenes.length > 2,
+    voice: { enabled: !!(sb.voice && sb.voice.enabled), voice: pick(sb.voice && sb.voice.voice, ["female", "male"], "female"), lang: str(sb.voice && sb.voice.lang, 12) || "en", style: str(sb.voice && sb.voice.style, 80) },
     look: { grade: pick(sb.look && sb.look.grade, ["none", "warm", "cool", "noir", "film"], "none"), grain: num(sb.look && sb.look.grain, 0, 0, 1) },
     still: !!sb.still,
     portrait: H > W * 1.1,
@@ -705,6 +707,43 @@ export function drawFrame(ctx, S, W, H, t) {
   }
 }
 
+// -------------------------------------------------------------------- sound --
+// A different tune for every video: the seed comes from the storyboard's own content.
+function seedOf(raw) {
+  let h = 5381;
+  const s = JSON.stringify(raw || {}).slice(0, 6000);
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return h;
+}
+
+// Sound effects that follow what the picture does: ticks while a number counts, pops for chips, whooshes on transitions.
+function scheduleFoley(api, S) {
+  const TRANSITION = { fade: "swish", slide: "whoosh", zoom: "boom", wipe: "whoosh", cut: "click" };
+  S.scenes.forEach((sc, i) => {
+    if (i > 0) api.sfx(TRANSITION[sc.transition] || "swish", Math.max(0, sc.start - sc.tin / 2), 0.5);
+    sc.layers.forEach((l) => {
+      const at = sc.start + l.delay;
+      const each = (name, gap, vol) => (l.items || []).forEach((_, k) => api.sfx(name, at + k * gap, vol));
+      switch (l.type) {
+        case "title": api.sfx(i === 0 ? "thud" : "swish", at, 0.4); break;
+        case "text": case "quote": api.sfx("swish", at, 0.25); break;
+        case "stat": for (let k = 0; k < 14; k++) api.sfx("tick", at + (k * 1.5) / 14, 0.5); api.sfx("chime", at + 1.5, 0.5); break;
+        case "bullets": each("click", 0.3, 0.5); break;
+        case "chips": each("pop", 0.14, 0.4); break;
+        case "steps": each("pop", 0.35, 0.45); break;
+        case "timeline": each("pop", 0.4, 0.45); break;
+        case "icons": each("pop", 0.2, 0.4); break;
+        case "bars": each("pop", 0.16, 0.35); api.sfx("swish", at, 0.2); break;
+        case "columns": each("pop", 0.14, 0.35); api.sfx("swish", at, 0.2); break;
+        case "line": api.sfx("riser", at, 0.35); break;
+        case "donut": api.sfx("whoosh", at, 0.35); break;
+        case "compare": api.sfx("pop", at, 0.4); api.sfx("pop", at + 0.35, 0.4); break;
+        default: break;
+      }
+    });
+  });
+}
+
 // ------------------------------------------------------------------- play --
 // Called by the engine: builds the canvas plane and returns update(t).
 export function play(api, scene, camera, THREE, raw) {
@@ -726,13 +765,14 @@ export function play(api, scene, camera, THREE, raw) {
   scene.background = new THREE.Color(S.pal.bg);
   if (S.music.mood === "none") api.music("calm", 0);
   if (S.music.mood !== "none" && !S.still) {
-    api.music(S.music.mood, S.music.volume);
-    S.scenes.forEach((sc, i) => {
-      if (i === 0) return;
-      api.hit(sc.start + 0.05, 0.26);
-      api.noise(Math.max(0, sc.start - 0.15), 0.35, 0.05, 900);
-    });
+    api.music(S.music.mood, S.music.volume, seedOf(raw));
+    scheduleFoley(api, S);
   }
+  // spoken narration, recorded before rendering; each clip starts just after its scene begins
+  (api.voiceTracks || []).forEach((tr) => {
+    const sc = S.scenes[tr.scene];
+    if (sc && tr.samples && !S.still) api.voice(tr.samples, tr.sampleRate, sc.start + 0.4, sc.end - sc.start - 0.5);
+  });
   return function update(t) {
     drawFrame(ctx, S, W, H, t);
     tex.needsUpdate = true;

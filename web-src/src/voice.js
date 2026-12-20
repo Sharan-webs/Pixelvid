@@ -1,0 +1,123 @@
+// voice.js: records the spoken narration for each scene before the video is rendered.
+//   1. Gemini text to speech (natural voices, many languages). Free tier is about 3 requests a minute, so requests are spaced out.
+//   2. The phone's own text to speech engine as a fallback (offline, unlimited, more robotic).
+// It returns [{ scene, samples, sampleRate }] and the audio engine places each clip on the timeline.
+import * as nativeBridge from "./native.js";
+import { normalize } from "./kit.js";
+
+const TTS_MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"];
+const VOICES = { female: "Kore", male: "Charon" };
+const REQUESTS_PER_MINUTE = 3;
+const SPACING_MS = 61000;
+
+const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function pcm16ToFloat(bytes, offset = 0) {
+  const n = Math.floor((bytes.length - offset) / 2);
+  const f = new Float32Array(n);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset + offset, n * 2);
+  for (let i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768;
+  return f;
+}
+
+/** Reads the audio Gemini sends back: raw 16-bit PCM (24 kHz) or a WAV file. */
+export function parseGeminiAudio(responseText) {
+  const j = JSON.parse(responseText);
+  const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+  const part = parts.find((p) => p && p.inlineData && p.inlineData.data);
+  if (!part) return null;
+  const bytes = b64ToBytes(part.inlineData.data);
+  const mime = String(part.inlineData.mimeType || "");
+  if (bytes.length > 44 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    return { samples: pcm16ToFloat(bytes, 44), sampleRate: dv.getUint32(24, true) || 24000 };
+  }
+  const m = /rate=(\d{4,6})/.exec(mime);
+  const samples = pcm16ToFloat(bytes);
+  return samples.length ? { samples, sampleRate: m ? parseInt(m[1], 10) : 24000 } : null;
+}
+
+async function decodeWavBase64(b64) {
+  const bytes = b64ToBytes(b64);
+  const ctx = new OfflineAudioContext(1, 1, 44100);
+  const buf = await ctx.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  return { samples: buf.getChannelData(0).slice(), sampleRate: buf.sampleRate };
+}
+
+function makeLimiter(sleep, now) {
+  const stamps = [];
+  return async function wait() {
+    for (;;) {
+      const t = now();
+      while (stamps.length && t - stamps[0] >= SPACING_MS) stamps.shift();
+      if (stamps.length < REQUESTS_PER_MINUTE) break;
+      await sleep(Math.max(250, stamps[0] + SPACING_MS - t));
+    }
+    stamps.push(now());
+  };
+}
+
+async function geminiTts(api, text, voice, state, deps) {
+  const style = voice.style ? `in a ${voice.style} voice` : "clearly and naturally";
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: `Say ${style}: ${text}` }] }],
+    generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICES[voice.voice] || VOICES.female } } } },
+  });
+  for (let mi = state.model; mi < TTS_MODELS.length; mi++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await state.limiter();
+      const res = await deps.http(`https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODELS[mi]}:generateContent`, { "Content-Type": "application/json", "x-goog-api-key": api.geminiKey }, body);
+      if (res.status >= 200 && res.status < 300) {
+        const audio = parseGeminiAudio(res.text);
+        if (audio) { state.model = mi; return audio; }
+        break; // no audio in the reply: try the next model
+      }
+      if (res.status === 429) { await deps.sleep(22000); continue; }
+      if (res.status === 404 || res.status === 400) break; // this model name is not available: try the next one
+      return null; // key problem or server error: give up on Gemini
+    }
+  }
+  return null;
+}
+
+export async function recordVoiceover(api, board, { onStatus = () => {}, onError, deps = {} } = {}) {
+  const d = {
+    http: deps.http || nativeBridge.http,
+    sleep: deps.sleep || defaultSleep,
+    now: deps.now || Date.now,
+    nativeTts: deps.nativeTts || ((text, lang, rate) => nativeBridge.ttsSynthesize(text, lang, rate)),
+    decode: deps.decode || decodeWavBase64,
+  };
+  const S = normalize(board, 1280, 720, board && board.duration);
+  if (!S.voice.enabled) return [];
+  const jobs = [];
+  S.scenes.forEach((sc, i) => { if (sc.narration) jobs.push({ scene: i, text: sc.narration }); });
+  if (!jobs.length) return [];
+  const state = { model: 0, limiter: makeLimiter(d.sleep, d.now) };
+  let useGemini = !!api.geminiKey && !api.geminiPaused;
+  let usePhone = true;
+  const tracks = [];
+  for (let n = 0; n < jobs.length; n++) {
+    onStatus(`Recording voice-over ${n + 1}/${jobs.length}`);
+    let r = null;
+    if (useGemini) {
+      try { r = await geminiTts(api, jobs[n].text, S.voice, state, d); } catch (e) { if (onError) onError(e); }
+      if (!r) useGemini = false;
+    }
+    if (!r && usePhone) {
+      try {
+        const b64 = await d.nativeTts(jobs[n].text, S.voice.lang, 1.0);
+        if (b64) r = await d.decode(b64);
+      } catch (e) { if (onError) onError(e); }
+      if (!r) usePhone = false;
+    }
+    if (r && r.samples && r.samples.length) tracks.push({ scene: jobs[n].scene, samples: r.samples, sampleRate: r.sampleRate });
+  }
+  return tracks;
+}

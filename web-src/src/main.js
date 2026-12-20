@@ -2,6 +2,7 @@ import * as native from "./native.js";
 import * as db from "./db.js";
 import { anyModelAvailable } from "./ai.js";
 import { think } from "./brain.js";
+import { recordVoiceover } from "./voice.js";
 import { MODE_HINT } from "./scenePrompt.js";
 import { renderImage, renderVideo, videoSupported } from "./engine.js";
 import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS } from "./config.js";
@@ -940,6 +941,16 @@ async function send(text, mode) {
     if (out.kind === "chat") final = { text: out.text };
     else {
       let scene = out.scene;
+      // spoken narration, recorded before rendering (Gemini voice first, the phone's own voice as backup)
+      let voice = [];
+      if (scene.type === "video" && scene.data && scene.data.voice && scene.data.voice.enabled) {
+        setWork("Recording the voice-over", null);
+        try {
+          voice = await recordVoiceover(S.api, scene.data, { onStatus: (s) => setWork(s, null), onError: (e) => db.logEvent(S.user.phone, "Voice: " + e.message) });
+        } catch (e) { voice = []; }
+        if (!voice.length) toast("Voice-over was not available, so this video has music only");
+      }
+      scene = { ...scene, voice };
       if (scene.type === "video" && !videoSupported()) scene = { ...scene, type: "image", data: scene.data ? { ...scene.data, still: true } : null };
       let attempts = 0;
       for (;;) {
@@ -955,7 +966,7 @@ async function send(text, mode) {
           attempts++;
           if (attempts >= 3) throw new Error("I could not finish that scene. Try a simpler idea.");
           setWork("Fixing the scene", null);
-          scene = await out.repair(e.message);
+          scene = { ...(await out.repair(e.message)), voice };
           if (scene.type === "video" && !videoSupported()) scene = { ...scene, type: "image", data: scene.data ? { ...scene.data, still: true } : null };
         }
       }
@@ -993,7 +1004,7 @@ async function renderScene(p) {
     let out;
     if (isVideo) {
       out = await renderVideo({
-        code: p.code, data: p.data, duration: p.duration, orientation: p.orientation, onCanvas,
+        code: p.code, data: p.data, voice: p.voice, duration: p.duration, orientation: p.orientation, onCanvas,
         onProgress: (pct, label) => {
           setWork(label, pct);
           if (Date.now() - lastNote > 900) { lastNote = Date.now(); native.renderProgress(pct * 100, label); }

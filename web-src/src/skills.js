@@ -135,10 +135,17 @@ Work in stages and do not skip one: understand the request, recall what you reli
 - The engine makes designed motion graphics and illustrated scenes, not photographs. To make them feel richer: layer artwork at different depths and let layers drift at different speeds, add haze or particles, keep one consistent light direction, use the film look (grade and grain) for cinematic work, and keep motion smooth and eased.
 - If the person asks for real footage or photoreal people, say honestly that this version makes illustrated and animated video, then build the most polished version of what they described.`,
 
+  voiceover: `VOICE-OVER (the explanation people hear)
+- Presentations, explainers, lessons, tutorials and data stories get a voice by default. Social clips and mood pieces only when the person asks. Never add a voice when the person asks for silence, music only, or no voice.
+- The narration explains. It adds the why and the so what; it does not read the slide aloud. The words on screen are the headline, the voice is the teacher.
+- Write for the ear: short sentences, plain everyday words, one idea per sentence, numbers said the way people say them ("about seven million", not 7,000,000). Start strong, end each scene on its point.
+- Timing: a voice reads about 2.4 words per second, starting about 0.4 seconds into the scene. A scene of 8 seconds holds at most about 17 words. Give scenes the time their narration needs.
+- Pick the voice and manner to suit the subject: warm and clear for teaching, energetic for promos, calm and low for serious topics. Match the person's language and write its code in voice.lang.`,
+
   audio: `SOUND
 - Pick one music mood that fits the subject and tone: calm, cinematic, epic, dark, happy, mystery, or none. Keep the volume modest so it never fights the content. The engine adds a soft hit on each scene change.
-- A film longer than about 15 seconds gets music and sound on its visible actions, unless the person asks for silence.
-- There is no voice-over. All information is on screen.`,
+- A film longer than about 15 seconds gets music and sound on its visible actions, unless the person asks for silence. The engine composes a different tune for every video and adds effects that follow the picture (ticks while a number counts, pops for items, whooshes on transitions).
+- Music is automatically lowered while the voice-over speaks.`,
 
   scene3d: `3D SCENES (only when the person asks for a 3D look, an object, a world or an animation rather than a presentation)
 - Light it like a photographer: a key light, a softer fill, a rim light to separate the subject. Add fog or a gradient background for depth.
@@ -150,7 +157,7 @@ Work in stages and do not skip one: understand the request, recall what you reli
 // which skills to load for which kind of job
 export function skillsFor(kind) {
   const base = [SKILLS.userFirst, SKILLS.director, SKILLS.truth];
-  if (kind === "motion2d") return [...base, SKILLS.story, SKILLS.videoTypes, SKILLS.beats, SKILLS.presentation, SKILLS.dataMotion, SKILLS.design, SKILLS.palettes, SKILLS.styles, SKILLS.platforms, SKILLS.layout, SKILLS.typeVideo, SKILLS.motion, SKILLS.realism, SKILLS.production, SKILLS.audio];
+  if (kind === "motion2d") return [...base, SKILLS.story, SKILLS.videoTypes, SKILLS.beats, SKILLS.presentation, SKILLS.dataMotion, SKILLS.design, SKILLS.palettes, SKILLS.styles, SKILLS.platforms, SKILLS.layout, SKILLS.typeVideo, SKILLS.motion, SKILLS.realism, SKILLS.production, SKILLS.voiceover, SKILLS.audio];
   if (kind === "scene3d") return [...base, SKILLS.story, SKILLS.design, SKILLS.styles, SKILLS.motion, SKILLS.realism, SKILLS.production, SKILLS.audio, SKILLS.scene3d];
   return base;
 }

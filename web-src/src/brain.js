@@ -31,7 +31,7 @@ function directorSystem(facts = "") {
 
 WHAT THE APP CAN DO
 - Videos from 4 seconds up to ${MAX_SECONDS} seconds, in portrait, landscape or square, with music and sound effects. Images in portrait, landscape or square.
-- It cannot add a spoken voice-over, use real photos or footage, or show real people. If asked, say so honestly in your reply and offer the closest thing you can do.
+- It can add a spoken voice-over in many languages (a natural voice when the AI voice service is available, otherwise the phone's own voice). It cannot use real photos or footage, or show real people. If asked for those, say so honestly in your reply and offer the closest thing you can do.
 - Never mention which AI model or company powers you.
 
 HOW YOU ANSWER
@@ -235,6 +235,14 @@ export function enforce(sb, text, intent, fixedOrientation, opts = {}) {
   const on = flat(screenText(S));
   c.quoted.forEach((q) => { if (!on.includes(flat(q))) issues.push(`The person gave this exact wording and it must appear on screen word for word: "${q.slice(0, 200)}"`); });
   if (opts.quality && intent !== "image") qualityReview(S).forEach((i) => issues.push(i));
+  if (intent !== "image" && S.voice.enabled) {
+    const withVoice = S.scenes.filter((sc) => sc.narration);
+    if (!withVoice.length) issues.push("The voice-over is switched on but no scene has any narration.");
+    S.scenes.forEach((sc, i) => {
+      const words = (sc.narration.match(/\S+/g) || []).length;
+      if (words && words / 2.4 > sc.end - sc.start - 0.7) issues.push(`Scene ${i + 1}: the narration has ${words} words but the scene lasts only ${(sc.end - sc.start).toFixed(1)} seconds. A voice reads about 2.4 words per second. Shorten the narration or give the scene more time.`);
+    });
+  }
   // reading time: a scene must hold long enough for its words
   S.scenes.forEach((sc, i) => {
     const words = flat(screenText({ scenes: [sc] })).split(" ").filter(Boolean).length;

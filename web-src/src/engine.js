@@ -68,13 +68,16 @@ class AudioKit {
     this.duration = duration;
     this.used = false;
     this.noiseBuf = null;
-    this.master = ctx.createGain();
+    this.ducks = [];
+    this.master = ctx.createGain(); // music and effects; the voice-over lowers this one
+    this.mix = ctx.createGain(); // everything, with the fade in and out
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16;
     comp.ratio.value = 4;
-    this.master.connect(comp);
+    this.master.connect(this.mix);
+    this.mix.connect(comp);
     comp.connect(ctx.destination);
-    const g = this.master.gain;
+    const g = this.mix.gain;
     g.setValueAtTime(0, 0);
     g.linearRampToValueAtTime(0.85, 0.4);
     g.setValueAtTime(0.85, Math.max(0.5, duration - 1.3));
@@ -171,15 +174,41 @@ class AudioKit {
     o.start(s); o.stop(s + 1.4);
     this.noise(s, 0.45, peak * 0.5, 900);
   }
-  music(mood = "cinematic", vol = 0.5) {
-    const M = MOODS[mood] || MOODS.cinematic;
+  music(mood = "cinematic", vol = 0.5, seed = 0) {
+    const base = MOODS[mood] || MOODS.cinematic;
     vol = clamp(+vol || 0.5, 0, 1);
     this.used = true;
+    // the seed comes from the video's own content, so no two videos share the same music
+    const R = mulberry32(((seed | 0) ^ 0x9e3779b9) >>> 0);
+    const shift = [-5, -3, -2, 0, 2, 3, 5][Math.floor(R() * 7)];
+    const rot = Math.floor(R() * base.prog.length);
+    const M = { ...base, root: base.root + shift, bpm: base.bpm * (0.9 + R() * 0.2), prog: base.prog.map((_, k) => base.prog[(k + rot) % base.prog.length]) };
+    if (R() < 0.4) M.prog = M.prog.slice().reverse();
+    const useMelody = !base.drums && R() < 0.85 || (base.drums && R() < 0.4);
+    const useGroove = base.drums || R() < 0.35;
+    const SCALE = [0, 2, 4, 7, 9];
     const beat = 60 / M.bpm;
     const chordLen = beat * 4;
     let i = 0;
     for (let t0 = 0; t0 < this.duration; t0 += chordLen, i++) {
       const chord = M.prog[i % M.prog.length];
+      if (useMelody) {
+        let prev = Math.floor(R() * SCALE.length);
+        for (let s = 0; s < 8; s++) {
+          if (R() < 0.45) continue;
+          prev = Math.max(0, Math.min(SCALE.length - 1, prev + Math.floor(R() * 3) - 1));
+          const tt = t0 + s * (beat / 2) + (R() < 0.2 ? beat / 4 : 0);
+          if (tt >= this.duration) break;
+          this._note("triangle", hz(M.root + chord[0] + 24 + SCALE[prev]), tt, beat * (0.7 + R() * 0.9), vol * 0.06, 0.02, beat * 0.5, 2800, 0);
+        }
+      }
+      if (useGroove && !M.drums) {
+        for (let b = 0; b < 8; b++) {
+          const tt = t0 + b * (beat / 2);
+          if (tt >= this.duration) break;
+          if (b % 2 === 1) this.noise(tt, 0.06, vol * 0.05, 9000);
+        }
+      }
       const len = Math.min(chordLen + 0.5, this.duration - t0 + 0.2);
       chord.forEach((semi, k) => {
         for (const det of [-7, 7]) {
@@ -212,13 +241,107 @@ class AudioKit {
     }
     this.noise(Math.max(0, this.duration - 3.2), 3, vol * 0.18, 2400);
   }
+
+  // ---- voice-over: a recorded narration placed on the timeline; the music dips while it speaks
+  voice(samples, sampleRate, start = 0, maxDur = 30) {
+    start = Math.max(0, +start || 0);
+    if (!samples || !samples.length || !(sampleRate > 3000) || start >= this.duration - 0.2) return;
+    const buf = this.ctx.createBuffer(1, samples.length, sampleRate);
+    buf.copyToChannel(samples, 0);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const natural = samples.length / sampleRate;
+    const avail = Math.max(0.3, Math.min(+maxDur || 30, this.duration - start - 0.1));
+    const rate = natural > avail ? Math.min(1.25, natural / avail) : 1;
+    src.playbackRate.value = rate;
+    const play = Math.min(natural / rate, avail);
+    const end = start + play;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(1.15, start);
+    g.gain.setValueAtTime(1.15, Math.max(start, end - 0.12));
+    g.gain.linearRampToValueAtTime(0, end);
+    src.connect(g);
+    g.connect(this.mix);
+    src.start(start);
+    src.stop(end + 0.03);
+    this.used = true;
+    this.ducks.push([start, end]);
+  }
+  // call once, right before rendering: schedules the music dips (merged, in time order)
+  prepare() {
+    const g = this.master.gain;
+    g.setValueAtTime(1, 0);
+    const list = this.ducks.slice().sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const d of list) {
+      const last = merged[merged.length - 1];
+      if (last && d[0] <= last[1] + 0.6) last[1] = Math.max(last[1], d[1]);
+      else merged.push([d[0], d[1]]);
+    }
+    for (const [a, b] of merged) {
+      const t = Math.max(0.01, a - 0.12);
+      g.setValueAtTime(1, t);
+      g.linearRampToValueAtTime(0.32, a + 0.05);
+      g.setValueAtTime(0.32, b);
+      g.linearRampToValueAtTime(1, b + 0.5);
+    }
+    this.ducks = [];
+  }
+
+  // ---- sound effects that sit on top of what the picture does
+  _blip(type, f0, f1, start, dur, peak) {
+    const o = this.ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(20, f0), start);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), start + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(peak, start + Math.min(0.01, dur / 3));
+    g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(start); o.stop(start + dur + 0.03);
+  }
+  _sweep(start, dur, f0, f1, peak, q = 0.9) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this._noiseBuffer();
+    src.loop = true;
+    const f = this.ctx.createBiquadFilter();
+    f.type = "bandpass";
+    f.Q.value = q;
+    f.frequency.setValueAtTime(f0, start);
+    f.frequency.exponentialRampToValueAtTime(f1, start + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(peak, start + dur * 0.45);
+    g.gain.linearRampToValueAtTime(0.0001, start + dur);
+    src.connect(f); f.connect(g); g.connect(this.master);
+    src.start(start); src.stop(start + dur + 0.05);
+  }
+  sfx(name = "pop", start = 0, vol = 0.5) {
+    const c = this._clip(start, 1);
+    if (!c) return;
+    this.used = true;
+    const s = c[0], v = clamp(+vol || 0.5, 0, 1);
+    switch (name) {
+      case "tick": this._blip("square", 2200, 1500, s, 0.035, v * 0.06); break;
+      case "click": this._blip("triangle", 1300, 650, s, 0.05, v * 0.12); break;
+      case "pop": this._blip("sine", 420, 820, s, 0.1, v * 0.22); break;
+      case "chime": this._blip("sine", 880, 880, s, 0.9, v * 0.12); this._blip("sine", 1320, 1320, s + 0.07, 0.8, v * 0.09); this._blip("sine", 1760, 1760, s + 0.14, 0.7, v * 0.06); break;
+      case "swish": this._sweep(s, 0.45, 500, 2600, v * 0.10, 0.7); break;
+      case "whoosh": this._sweep(s, 0.6, 250, 3800, v * 0.16, 0.8); break;
+      case "boom": this.hit(s, v * 0.7); break;
+      case "riser": this._sweep(s, 1.4, 300, 5000, v * 0.12, 1.2); this._blip("sine", 180, 720, s, 1.4, v * 0.06); break;
+      case "thud": this._blip("sine", 150, 48, s, 0.35, v * 0.4); break;
+      default: this._blip("sine", 600, 900, s, 0.08, v * 0.15);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- stage ---
 
 const BLOCKED = /\b(Android|__native|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|document|window|globalThis|navigator|eval|importScripts|postMessage|__proto__)\b|\.\s*constructor\b|\[\s*['"]constructor|\bFunction\s*\(|\bimport\s*\(|\bsetTimeout\b|\bsetInterval\b|\brequestAnimationFrame\b/;
 
-function makeStage(W, H, duration, withAudio, data) {
+function makeStage(W, H, duration, withAudio, data, voice) {
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -317,7 +440,10 @@ function makeStage(W, H, duration, withAudio, data) {
     bloom(o = {}) {
       bloomCfg = { strength: o.strength ?? 0.8, radius: o.radius ?? 0.5, threshold: o.threshold ?? 0.2 };
     },
-    music: (m, v) => audio && audio.music(m, v),
+    music: (m, v, seed) => audio && audio.music(m, v, seed),
+    sfx: (...a) => audio && audio.sfx(...a),
+    voice: (...a) => audio && audio.voice(...a),
+    voiceTracks: voice || [],
     tone: (...a) => audio && audio.tone(...a),
     noise: (...a) => audio && audio.noise(...a),
     hit: (...a) => audio && audio.hit(...a),
@@ -455,7 +581,7 @@ async function encodeAudio(buffer, choice, muxer) {
   if (err) throw err;
 }
 
-export async function renderVideo({ code, data, duration = 10, orientation = "portrait", onProgress, onCanvas, shouldCancel }) {
+export async function renderVideo({ code, data, voice, duration = 10, orientation = "portrait", onProgress, onCanvas, shouldCancel }) {
   if (!videoSupported()) throw new Error("This phone cannot encode video. Update Android System WebView and try again.");
   await loadFont();
   const [W, H] = VIDEO_SIZES[orientation] || VIDEO_SIZES.portrait;
@@ -463,7 +589,7 @@ export async function renderVideo({ code, data, duration = 10, orientation = "po
   const total = Math.round(duration * FPS);
   const report = (p, label) => onProgress && onProgress(Math.min(1, p), label);
 
-  const stage = makeStage(W, H, duration, true, data);
+  const stage = makeStage(W, H, duration, true, data, voice);
   try {
     if (onCanvas) onCanvas(stage.canvas);
     report(0.02, "Building scene");
@@ -508,6 +634,7 @@ export async function renderVideo({ code, data, duration = 10, orientation = "po
 
     if (ac) {
       report(0.92, "Adding sound");
+      stage.audio.prepare();
       const buf = await stage.audio.ctx.startRendering();
       await encodeAudio(buf, ac, muxer);
     }

@@ -8,11 +8,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
@@ -28,6 +31,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /** Everything the web UI is allowed to ask the phone to do. Exposed to JS as `Android`. */
 class Bridge(private val activity: MainActivity, private val webView: WebView) {
@@ -305,6 +309,86 @@ class Bridge(private val activity: MainActivity, private val webView: WebView) {
             Runtime.getRuntime().gc()
         }
         return JSONObject().put("freedBytes", freed).toString()
+    }
+
+    // ------------------------------------------------------------ voice-over (the phone's own text to speech)
+
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private val ttsFiles = java.util.concurrent.ConcurrentHashMap<String, File>()
+
+    private fun ttsDeliver(id: String, b64: String, err: String) {
+        main.post {
+            webView.evaluateJavascript(
+                "window.__ttsDone && window.__ttsDone(${JSONObject.quote(id)},'$b64',${JSONObject.quote(err)})",
+                null
+            )
+        }
+    }
+
+    private fun ttsSpeak(id: String, text: String, lang: String, rate: Float) {
+        val engine = tts
+        if (engine == null || !ttsReady) {
+            ttsDeliver(id, "", "init")
+            return
+        }
+        try {
+            val loc = Locale.forLanguageTag(if (lang.isBlank()) "en" else lang)
+            if (engine.isLanguageAvailable(loc) >= TextToSpeech.LANG_AVAILABLE) {
+                engine.setLanguage(loc)
+            }
+            engine.setSpeechRate(rate)
+            val f = File(activity.cacheDir, "tts_" + id + ".wav")
+            ttsFiles[id] = f
+            val r = engine.synthesizeToFile(text, Bundle(), f, id)
+            if (r != TextToSpeech.SUCCESS) {
+                ttsFiles.remove(id)
+                ttsDeliver(id, "", "start")
+            }
+        } catch (e: Exception) {
+            ttsDeliver(id, "", "error")
+        }
+    }
+
+    @JavascriptInterface
+    fun ttsSynthesize(id: String, text: String, lang: String, rate: Float) {
+        main.post {
+            if (tts == null) {
+                tts = TextToSpeech(activity) { status ->
+                    ttsReady = status == TextToSpeech.SUCCESS
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+
+                        override fun onDone(utteranceId: String?) {
+                            val uid = utteranceId ?: return
+                            val f = ttsFiles.remove(uid)
+                            if (f == null || !f.exists()) {
+                                ttsDeliver(uid, "", "nofile")
+                                return
+                            }
+                            Thread {
+                                try {
+                                    val b64 = Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
+                                    f.delete()
+                                    ttsDeliver(uid, b64, "")
+                                } catch (e: Exception) {
+                                    ttsDeliver(uid, "", "read")
+                                }
+                            }.start()
+                        }
+
+                        override fun onError(utteranceId: String?) {
+                            val uid = utteranceId ?: return
+                            ttsFiles.remove(uid)
+                            ttsDeliver(uid, "", "error")
+                        }
+                    })
+                    ttsSpeak(id, text, lang, rate)
+                }
+            } else {
+                ttsSpeak(id, text, lang, rate)
+            }
+        }
     }
 
     @JavascriptInterface

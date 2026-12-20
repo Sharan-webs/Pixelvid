@@ -100,6 +100,27 @@ export function http(url, headers, body) {
     .catch((e) => ({ status: -1, text: String(e.message || e) }));
 }
 
+const ttsPending = new Map();
+let ttsSeq = 0;
+if (typeof window !== "undefined") {
+  window.__ttsDone = (id, b64, err) => {
+    const p = ttsPending.get(id);
+    if (!p) return;
+    ttsPending.delete(id);
+    p(err ? null : b64);
+  };
+}
+/** Asks the phone's own text to speech engine for a WAV file (base64). Resolves null when unavailable. */
+export function ttsSynthesize(text, lang, rate) {
+  if (!A || !A.ttsSynthesize) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const id = "t" + ++ttsSeq;
+    ttsPending.set(id, resolve);
+    setTimeout(() => { if (ttsPending.has(id)) { ttsPending.delete(id); resolve(null); } }, 60000);
+    A.ttsSynthesize(id, String(text).slice(0, 3900), lang || "en", rate || 1);
+  });
+}
+
 export const renderStart = () => A && A.renderStart();
 export const renderProgress = (p, phase) => A && A.renderProgress(Math.round(p), phase || "");
 export const renderEnd = () => A && A.renderEnd();

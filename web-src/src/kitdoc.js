@@ -11,6 +11,7 @@ storyboard = {
   palette: { bg, bg2, ink, mute, accent, accent2 }  // six #rrggbb colours. ink = main text, mute = softer text, accent and accent2 = highlights
   music: { mood: "calm"|"cinematic"|"epic"|"dark"|"happy"|"mystery"|"none", volume: 0..1 },
   progress: true | false,           // thin progress bar at the bottom
+  voice: { enabled: true | false, voice: "female"|"male", lang: "en" (the language code of the narration, for example en, hi, es, fr, ta), style: text (how it should sound, for example warm and clear) },   // optional spoken narration
   look: { grade: "none"|"warm"|"cool"|"noir"|"film", grain: 0..1 },   // optional film look for cinematic work: colour grade and film grain
   scenes: [ scene, ... ]
 }
@@ -24,6 +25,7 @@ scene = {
   align: "left" | "center",
   width: "narrow" | "auto" | "wide",
   layers: [ layer, ... ],           // stacked from top to bottom, up to 9
+  narration?: text,                 // what the voice says during this scene (only when voice.enabled), see NARRATION
   custom?: text                     // optional: a short canvas drawing snippet for something no part covers (see CUSTOM)
 }
 
@@ -50,6 +52,9 @@ LAYERS (every layer may also have: delay seconds after the scene starts, anim: "
 { type: "icons", items: [{icon, label}] }                                  up to 5 round icon badges with captions
 { type: "spacer", h: 0..30 }
 Icon names: ${"dot check cross arrow drop leaf sun cloud car tree bolt heart globe shield gear bulb book clock star warning people chart recycle factory home wind money question"}
+
+NARRATION (spoken voice-over)
+When voice.enabled is true, every scene that needs explaining carries a narration. The voice starts about 0.4 seconds after the scene begins and reads at about 2.4 words per second, so words / 2.4 must be less than the scene length minus 0.7 seconds. Write for the ear: short sentences, plain words, numbers said naturally. Explain and add context; never just read the on-screen text out. Write it in the person's language and put the language code in voice.lang.
 
 CUSTOM (rare, power use)
 A scene may carry "custom": a few lines of plain Canvas 2D code, drawn on top of the scene. Available names: ctx, W, H (frame size), t (seconds since the scene started), u (one percent of the short side), pal (the palette). Only plain drawing calls and Math. Nothing else is allowed, and if it errors it is silently dropped. Use it only when no illustration or layer can show the idea, and keep it under 25 lines.

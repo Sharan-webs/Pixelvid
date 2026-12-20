@@ -125,6 +125,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
+            // the web view's grey "play" picture must never show while a video loads
+            override fun getDefaultVideoPoster(): android.graphics.Bitmap? {
+                val bmp = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(android.graphics.Color.BLACK)
+                return bmp
+            }
+
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                 android.util.Log.d("pixelX-js", "${m.message()} (${m.sourceId()}:${m.lineNumber()})")
                 return true

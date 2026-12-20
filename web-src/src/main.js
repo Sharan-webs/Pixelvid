@@ -74,7 +74,7 @@ function show(name) {
 // ---------------------------------------------------------------- splash ---
 // The opening title card is a video bundled inside the app (assets/video/intro.mp4).
 function buildSplash() {
-  mount("splash", "", `<video class="splash-video" src="video/intro.mp4" playsinline preload="auto"></video>`);
+  mount("splash", "", `<video class="splash-video" src="video/intro.mp4" poster="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAC0lEQVR4nGNgQAYAAA4AAamRc7EAAAAASUVORK5CYII=" playsinline preload="auto"></video>`);
 }
 function runSplash() {
   show("splash");
@@ -86,6 +86,7 @@ function runSplash() {
     try { v.pause(); } catch (e) { /* ignore */ }
     afterSplash();
   };
+  v.addEventListener("playing", () => v.classList.add("on")); // stay invisible until the first real frame
   v.addEventListener("ended", finish);
   v.addEventListener("error", () => setTimeout(finish, 200)); // missing or unplayable video: carry on
   const p = v.play();

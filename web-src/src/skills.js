@@ -151,10 +151,27 @@ Work in stages and do not skip one: understand the request, recall what you reli
 - Music is automatically lowered while the voice-over speaks.`,
 
   scene3d: `3D SCENES (only when the person asks for a 3D look, an object, a world or an animation rather than a presentation)
-- Light it like a photographer: a key light, a softer fill, a rim light to separate the subject. Add fog or a gradient background for depth.
-- Compose it: one hero object, a clear foreground and background, a slow deliberate camera move. Keep geometry modest so it renders fast on a phone.
-- Bloom only when things glow, with a high threshold, so text stays sharp.
-- Text planes face the camera and stay inside the frame.`,
+THE SHOT
+- Decide the single hero first: one object, one place or one idea. Everything else only supports it. Never end up with a generic glowing sphere.
+- Compose in three depths: a foreground element close to the camera and slightly out of focus in feeling (dark, large, partly cropped), the hero in the middle, a background that fades into fog. Depth is what makes it look expensive.
+- Structure the time: the first 15 percent reveals (fade or rise in, the camera already moving), the middle shows the hero from its best angle, the last 15 percent settles or pulls back. Nothing is ever perfectly still.
+- The camera is the director: a slow dolly in or out, an orbit of 20 to 60 degrees, or a gentle drift with a tiny handheld sway (sin of t at low frequency, under 0.05 units). Always ease the move (api.ease.inOut) and call camera.lookAt every frame at the hero or just beside it.
+LIGHT AND MATERIAL
+- Three lights at least: a warm key from one side and above, a cool fill at about a third of the key, and a rim light from behind that outlines the hero. Add a HemisphereLight at low strength so shadows are never black.
+- Tone mapping is already filmic, so use light strengths of 1 to 4, not 20. Colours: pick one dominant hue, one accent and a neutral. Background is a dark or soft gradient, never flat black or pure white.
+- Materials: MeshStandardMaterial with roughness 0.15 to 0.4 and metalness 0.6 to 1 for glass, chrome and gold looks. MeshPhysicalMaterial with clearcoat 1 for car paint and candy looks. MeshBasicMaterial with transparent, opacity and AdditiveBlending for glow, beams and particles. Emissive colours for anything that should look lit.
+- Add scene.fog = new THREE.FogExp2(colour, 0.04 to 0.12) matching the background colour, so far objects melt away.
+BUILDING THINGS THAT LOOK REAL
+- Combine primitives with taste: bevel by stacking a slightly larger thin shape, use LatheGeometry for vases, bottles and wheels, TorusKnotGeometry and IcosahedronGeometry (detail 1 or 2) for crystals and abstract forms, ExtrudeGeometry with a Shape for logos and icons, TubeGeometry along a CatmullRomCurve3 for ribbons, cables and roads.
+- Use InstancedMesh for anything repeated (stars, cities, grass, rain, confetti, debris): one mesh, hundreds of copies, set with a dummy Object3D and updated in update(t). Keep total triangles under about 150 thousand and instances under 3000.
+- Terrain and waves: a PlaneGeometry with many segments, displaced in setup by a sum of 2 or 3 sines (or by api.random based noise) with the normals recomputed; animate by moving the mesh or the sine phases, not by rebuilding.
+- Particles: Points with a small additive circular sprite made by api.canvas, size 0.05 to 0.2, drifting slowly. Dust in a light beam, embers, snow and fireflies all come from this.
+MOTION
+- Everything moves on curves, never linearly: ease every start and stop, offset the phase of repeated things so they do not move in lockstep, add a secondary motion (a small wobble, a delayed follow) to anything that was pushed.
+- Reveal with scale from 0.85 to 1 and opacity, with a stagger of 0.08 to 0.15 seconds between items. Rotate heroes slowly (0.2 to 0.5 radians per second).
+- Text planes: face the camera, stay inside the frame, appear after the hero is established, hold at least 2 seconds, and use large weights with generous margins.
+PHONE LIMITS
+- Build everything once; update only changes positions, rotations, scales, opacities and uniforms. No allocation inside update. Avoid more than 6 lights, avoid huge transparent overlapping planes, and use bloom only when things glow, with a high threshold so text stays sharp.`,
 };
 
 // which skills to load for which kind of job

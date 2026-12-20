@@ -8,6 +8,7 @@ import { renderImage, renderVideo, videoSupported } from "./engine.js";
 import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS } from "./config.js";
 import { icon } from "./icons.js";
 import { startTerrain } from "./bg.js";
+import { startFog } from "./fogbox.js";
 import { $, $$, h, fmt, relTime, toast, sleep, uid } from "./ui.js";
 
 const app = document.getElementById("app");
@@ -1004,23 +1005,35 @@ async function renderScene(p) {
   const isVideo = p.type === "video";
   native.renderStart();
   let lastNote = 0;
-  const onCanvas = (c) => {
+  // The person never sees the frames being drawn. The box shows drifting fog instead,
+  // and the real canvas stays in the page, invisible, because the encoder reads from it.
+  const STAGE = { "Building scene": "Generating", "Rendering": "Rendering", "Adding sound": "Adding audio", "Finishing": "Packing" };
+  const showFog = () => {
     if (!S.work) return;
-    $(".pv", S.work.el).append(c);
+    const pv = $(".pv", S.work.el);
+    if (!pv.querySelector(".fog")) startFog(pv);
     S.work.el.classList.add("has-pv");
   };
+  const onCanvas = (c) => {
+    if (!S.work) return;
+    c.classList.add("hid-canvas");
+    $(".pv", S.work.el).append(c);
+    showFog();
+  };
+  showFog();
+  setWork("Generating", null);
   try {
     let out;
     if (isVideo) {
       out = await renderVideo({
         code: p.code, data: p.data, voice: p.voice, duration: p.duration, orientation: p.orientation, onCanvas,
         onProgress: (pct, label) => {
-          setWork(label, pct);
-          if (Date.now() - lastNote > 900) { lastNote = Date.now(); native.renderProgress(pct * 100, label); }
+          const shown = STAGE[label] || label;
+          setWork(shown, pct);
+          if (Date.now() - lastNote > 900) { lastNote = Date.now(); native.renderProgress(pct * 100, shown); }
         },
       });
     } else {
-      setWork("Rendering", null);
       out = await renderImage({ code: p.code, data: p.data, orientation: p.orientation === "portrait" ? "square" : p.orientation, onCanvas });
     }
     setWork("Saving", null);

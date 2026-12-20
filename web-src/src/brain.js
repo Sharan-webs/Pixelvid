@@ -276,6 +276,47 @@ async function callJson(api, messages, { onUsage, onError, maxTokens = 16000 } =
   return { json: j, raw: r.text };
 }
 
+// ------------------------------------------------------- live status lines --
+// While the director works, a tiny second request reads the person's message in full and
+// writes the status lines itself ("Understanding your idea", "Thinking", "Writing the
+// script"...), so they fit what was actually asked. They change every few seconds and
+// the last one stays until the answer arrives. If that request fails, the pipeline's own
+// plain labels are shown instead and nothing else is affected.
+const STATUS_SYSTEM = `You write the short status lines an assistant app shows while it works on a message.
+Read the person's whole message, then reply with ONE JSON object and nothing else:
+{"steps": [text, text, text, text]}
+Rules:
+- 4 lines, in order, each 2 to 4 words, no full stop, no emoji, no quotes inside.
+- Each line says what the assistant is doing with THIS message, in the same language the person wrote in.
+- If the message is a question, a chat or a request for help: lines like reading it, thinking it through, finding the answer. Never say "idea", "script", "video" or "scenes" for those.
+- If it is a script, an idea or a request to make a video, image or presentation: lines like understanding your idea, shaping the story, planning the scenes, choosing the look.
+- Never repeat a line. Never mention AI models, companies or tools.`;
+
+function liveStatus(api, text, onStatus, onUsage) {
+  let labels = [];
+  let idx = 0;
+  let timer = 0;
+  let done = false;
+  const show = () => { if (!done && labels[idx]) onStatus(labels[idx]); };
+  complete(api, [{ role: "system", content: STATUS_SYSTEM }, { role: "user", content: String(text).slice(0, 4000) }], { maxTokens: 160 })
+    .then((r) => {
+      if (onUsage) onUsage(r);
+      const j = parseJson(r.text);
+      const steps = j && Array.isArray(j.steps) ? j.steps.map((x) => String(x || "").replace(/["{}]/g, "").trim().slice(0, 40)).filter(Boolean).slice(0, 5) : [];
+      if (done || !steps.length) return;
+      labels = steps;
+      idx = 0;
+      show();
+      timer = setInterval(() => { if (idx < labels.length - 1) { idx++; show(); } else clearInterval(timer); }, 3200);
+    })
+    .catch(() => { /* the plain labels below are used */ });
+  return {
+    // the pipeline's own labels only show when the AI lines are not available
+    fallback: (s) => { if (!labels.length) onStatus(s); },
+    stop: () => { done = true; clearInterval(timer); },
+  };
+}
+
 const kitCode = "return api.kit.play(api, scene, camera, THREE, api.data);";
 
 /**
@@ -284,6 +325,15 @@ const kitCode = "return api.kit.play(api, scene, camera, THREE, api.data);";
  * Returns { kind: "chat", text } or { kind: "media", text, scene, repair(errorMessage) }.
  */
 export async function think({ api, convo, text, mode, facts = "", onStatus = () => {}, onUsage, onError }) {
+  const live = liveStatus(api, text, onStatus, onUsage);
+  try {
+    return await thinkRun({ api, convo, text, mode, facts, onStatus: live.fallback, onUsage, onError });
+  } finally {
+    live.stop();
+  }
+}
+
+async function thinkRun({ api, convo, text, mode, facts = "", onStatus = () => {}, onUsage, onError }) {
   const base = [{ role: "system", content: directorSystem(facts) }, ...trimHistory(convo)];
   onStatus("Understanding your idea");
   let { json: plan, raw } = await callJson(api, base, { onUsage, onError });

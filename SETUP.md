@@ -26,3 +26,6 @@ See the separate `pixelx-render-server` package (Node 22 + FFmpeg) for server-si
 ## Sound
 - `engine.js` (AudioKit): a different tune per video (the seed comes from the storyboard content), sound effects that follow the picture, a voice-over track, and automatic music ducking while the voice speaks.
 - `voice.js`: records the narration. Gemini text to speech first (about 3 requests a minute on the free tier, so it spaces them out), the phone's own text to speech as a backup (`Bridge.kt` ttsSynthesize, `AndroidManifest.xml` queries).
+
+## Opening title card
+`app/src/main/assets/video/intro.mp4` plays when the app opens (it ships inside the APK). To change it, replace that file (portrait, about 720x1280, H.264 + AAC, a few MB) and push.

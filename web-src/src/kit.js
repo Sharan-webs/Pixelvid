@@ -8,6 +8,8 @@ import {
 export const TRANSITIONS = ["fade", "slide", "zoom", "wipe", "cut"];
 export const ANIMS = ["rise", "fade", "pop", "slide", "none"];
 export const MOODS = ["cinematic", "calm", "epic", "dark", "happy", "mystery", "none"];
+// Gemini's prebuilt voices, each with its manner. The director may choose one by name.
+export const VOICE_NAMES = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"];
 export const LAYER_TYPES = ["title", "text", "bullets", "stat", "chips", "bars", "columns", "line", "donut", "steps", "compare", "quote", "timeline", "icons", "spacer"];
 export { ICON_NAMES, BG_KINDS, PARTICLE_KINDS, ILLUSTRATION_NAMES };
 
@@ -51,7 +53,7 @@ function layer(o) {
       if (!L.items.length) return null;
       break;
     case "stat":
-      L.value = typeof o.value === "number" ? o.value : str(o.value, 24);
+      L.value = typeof o.value === "number" ? o.value : str(o.value, 80);
       if (L.value === "" || (typeof L.value === "number" && !isFinite(L.value))) return null;
       L.prefix = typeof o.prefix === "string" ? o.prefix.slice(0, 8) : ""; L.suffix = typeof o.suffix === "string" ? o.suffix.slice(0, 16) : ""; L.label = str(o.label, 160); L.count = o.count !== false;
       break;
@@ -152,7 +154,7 @@ export function normalize(raw, W, H, duration) {
     scenes,
     music: { mood: pick(sb.music && sb.music.mood, MOODS, "calm"), volume: num(sb.music && sb.music.volume, 0.5, 0, 1) },
     progress: sb.progress !== false && scenes.length > 2,
-    voice: { enabled: !!(sb.voice && sb.voice.enabled), voice: pick(sb.voice && sb.voice.voice, ["female", "male"], "female"), lang: str(sb.voice && sb.voice.lang, 12) || "en", style: str(sb.voice && sb.voice.style, 80) },
+    voice: { enabled: !!(sb.voice && sb.voice.enabled), voice: pick(sb.voice && sb.voice.voice, ["female", "male"], "female"), name: pick(sb.voice && sb.voice.name, VOICE_NAMES, ""), lang: str(sb.voice && sb.voice.lang, 12) || "en", style: str(sb.voice && sb.voice.style, 80) },
     look: { grade: pick(sb.look && sb.look.grade, ["none", "warm", "cool", "noir", "film"], "none"), grain: num(sb.look && sb.look.grain, 0, 0, 1) },
     still: !!sb.still,
     portrait: H > W * 1.1,
@@ -251,9 +253,9 @@ const COMP = {
   stat: {
     h(ctx, o, w, L) {
       const text = (o.prefix || "") + String(o.value) + (o.suffix || "");
-      o._v = fit(ctx, text, L.u * 16, 800, w, 1);
+      o._v = fit(ctx, text, L.u * (text.length > 14 ? 9 : 16), 800, w, text.length > 14 ? 3 : 1);
       o._l = o.label ? fit(ctx, o.label, L.u * 3.8, 500, w, 3) : null;
-      return o._v.px * 1.05 + (o._l ? L.u * 1.2 + o._l.lines.length * o._l.px * 1.3 : 0);
+      return o._v.lines.length * o._v.px * 1.05 + (o._l ? L.u * 1.2 + o._l.lines.length * o._l.px * 1.3 : 0);
     },
     d(ctx, o, x, y, w, tl, L) {
       let shown;
@@ -264,11 +266,12 @@ const COMP = {
       ctx.fillStyle = col(L, o.color || "accent2");
       ctx.textBaseline = "top";
       ctx.textAlign = L.align === "center" ? "center" : "left";
-      ctx.fillText(shown, L.align === "center" ? x + w / 2 : x, y);
+      if (o._v.lines.length > 1) lines(ctx, o._v.lines, o._v.px, o._v.px * 1.05, x, y, w, L.align);
+      else ctx.fillText(shown, L.align === "center" ? x + w / 2 : x, y);
       if (o._l) {
         setFont(ctx, o._l.px, 500);
         ctx.fillStyle = L.pal.mute;
-        lines(ctx, o._l.lines, o._l.px, o._l.px * 1.3, x, y + o._v.px * 1.05 + L.u * 1.2, w, L.align);
+        lines(ctx, o._l.lines, o._l.px, o._l.px * 1.3, x, y + o._v.lines.length * o._v.px * 1.05 + L.u * 1.2, w, L.align);
       }
     },
   },

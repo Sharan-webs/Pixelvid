@@ -14,6 +14,6 @@ export const CREDIT_COST = { chat: 1, image: 8, video: 20 };
 // The admin can override each one (geminiModel, geminiModel2, geminiModel3).
 export const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"];
 
-export const CREATOR_REPLY = "I was created by Sharan Kumar under Aether Development Community!";
+export const CREATOR_REPLY = "I was created by Sharan Kumar under Dguix Developers!";
 export const HEARTBEAT_MS = 20000;
 export const APP_NAME = "pixelX";

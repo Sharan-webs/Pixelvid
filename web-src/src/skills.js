@@ -140,6 +140,9 @@ Work in stages and do not skip one: understand the request, recall what you reli
 - The narration explains. It adds the why and the so what; it does not read the slide aloud. The words on screen are the headline, the voice is the teacher.
 - Write for the ear: short sentences, plain everyday words, one idea per sentence, numbers said the way people say them ("about seven million", not 7,000,000). Start strong, end each scene on its point.
 - Timing: a voice reads about 2.4 words per second, starting about 0.4 seconds into the scene. A scene of 8 seconds holds at most about 17 words. Give scenes the time their narration needs.
+- Be a trained narrator, not a text reader. Open each scene by orienting the viewer to what is on screen, then give the insight, then hand over to the next scene with a natural link. Vary sentence length. Use a rhetorical question or a vivid comparison now and then. Sound like a person who knows the subject and cares about it.
+- Every line belongs to its slide: refer to the actual items, numbers and ideas shown in that scene, in the same order they appear.
+- A narration is a complete thought that ends on a full stop inside its scene, never a sentence that would run past the end.
 - Pick the voice and manner to suit the subject: warm and clear for teaching, energetic for promos, calm and low for serious topics. Match the person's language and write its code in voice.lang.`,
 
   audio: `SOUND

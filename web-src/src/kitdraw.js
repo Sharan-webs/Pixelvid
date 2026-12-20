@@ -80,12 +80,12 @@ function balanced(ctx, str, maxW) {
 // shrink the font until the text fits in maxLines
 export function fit(ctx, str, px, weight, maxW, maxLines) {
   let size = px;
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 40; i++) {
     setFont(ctx, size, weight);
     const lines = balanced(ctx, str, maxW);
     const widest = Math.max(1, ...lines.map((l) => ctx.measureText(l).width));
-    if ((lines.length <= maxLines && widest <= maxW * 1.001) || size <= px * 0.5) return { px: size, lines };
-    size *= 0.93;
+    if ((lines.length <= maxLines && widest <= maxW * 1.001) || size <= px * 0.28) return { px: size, lines };
+    size *= i < 8 ? 0.93 : 0.88;
   }
   setFont(ctx, size, weight);
   return { px: size, lines: wrap(ctx, str, maxW) };

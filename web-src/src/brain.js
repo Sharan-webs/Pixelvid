@@ -237,6 +237,15 @@ export function enforce(sb, text, intent, fixedOrientation, opts = {}) {
   if (opts.quality && intent !== "image") qualityReview(S).forEach((i) => issues.push(i));
   if (intent !== "image" && S.voice.enabled) {
     const withVoice = S.scenes.filter((sc) => sc.narration);
+    if (!c.slides && S.scenes.length > Math.max(2, Math.floor(S.duration / 5.5))) issues.push(`A voice-over needs time to speak. ${S.scenes.length} scenes in ${Math.round(S.duration)} seconds is too many. Use at most ${Math.max(2, Math.floor(S.duration / 5.5))} scenes and give each one a complete thought.`);
+    const STOP = new Set("this that with from have been were what when where which their there about into your they them will would could should these those than then also more most some such only over under after before because while being does done just like very much many each every".split(" "));
+    const words = (t) => new Set(flat(t).split(" ").filter((w) => w.length >= 4 && !STOP.has(w)));
+    S.scenes.forEach((sc, i) => {
+      if (!sc.narration) return;
+      const screen = words(screenText({ scenes: [sc] }));
+      const said = words(sc.narration);
+      if (screen.size >= 2 && ![...screen].some((w) => said.has(w))) issues.push(`Scene ${i + 1}: the narration never mentions anything shown on its slide. The voice must talk about exactly what the viewer is looking at.`);
+    });
     if (!withVoice.length) issues.push("The voice-over is switched on but no scene has any narration.");
     S.scenes.forEach((sc, i) => {
       const words = (sc.narration.match(/\S+/g) || []).length;

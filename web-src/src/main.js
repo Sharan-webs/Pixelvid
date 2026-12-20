@@ -1,8 +1,8 @@
 import * as native from "./native.js";
 import * as db from "./db.js";
 import { anyModelAvailable } from "./ai.js";
-import { think } from "./brain.js";
-import { recordVoiceover } from "./voice.js";
+import { think, extractConstraints } from "./brain.js";
+import { recordVoiceover, retimeToVoice } from "./voice.js";
 import { MODE_HINT } from "./scenePrompt.js";
 import { renderImage, renderVideo, videoSupported } from "./engine.js";
 import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS } from "./config.js";
@@ -72,23 +72,25 @@ function show(name) {
 }
 
 // ---------------------------------------------------------------- splash ---
+// The opening title card is a video bundled inside the app (assets/video/intro.mp4).
 function buildSplash() {
-  mount("splash", "", `<div class="splash-word">AETHER</div>`);
+  mount("splash", "", `<video class="splash-video" src="video/intro.mp4" playsinline preload="auto"></video>`);
 }
 function runSplash() {
   show("splash");
-  const word = $(".splash-word");
-  let audio;
-  try {
-    audio = new Audio("audio/splash.m4a");
-    audio.play().catch(() => {});
-  } catch (e) { /* no audio */ }
-  requestAnimationFrame(() => requestAnimationFrame(() => (word.style.opacity = "1")));
-  setTimeout(() => (word.style.opacity = "0"), 800 + 4000);
-  setTimeout(() => {
-    try { audio && audio.pause(); } catch (e) { /* ignore */ }
+  const v = $(".splash-video");
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    try { v.pause(); } catch (e) { /* ignore */ }
     afterSplash();
-  }, 800 + 4000 + 800);
+  };
+  v.addEventListener("ended", finish);
+  v.addEventListener("error", () => setTimeout(finish, 200)); // missing or unplayable video: carry on
+  const p = v.play();
+  if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(finish); }); // sound blocked: play it silently
+  setTimeout(finish, 17000); // safety: the opening can never get stuck
 }
 
 // --------------------------------------------------------------- welcome ---
@@ -113,7 +115,7 @@ function buildWelcome() {
     <div class="terms"><div class="terms-scroll">
       <h3>Terms of use, in short</h3>
       ${TERMS.map(([t, p]) => `<h4>${t}</h4><p>${p}</p>`).join("")}
-      <p class="fine">By continuing you confirm that you are 13 or older and that you accept these terms. pixelX is made by Aether Development Community.</p>
+      <p class="fine">By continuing you confirm that you are 13 or older and that you accept these terms. pixelX is made by Dguix Developers.</p>
     </div></div>
     <div class="w-foot"><button class="btn primary" id="accept">Accept and continue</button></div>`);
   $("#accept", el).onclick = () => {
@@ -949,6 +951,12 @@ async function send(text, mode) {
           voice = await recordVoiceover(S.api, scene.data, { onStatus: (s) => setWork(s, null), onError: (e) => db.logEvent(S.user.phone, "Voice: " + e.message) });
         } catch (e) { voice = []; }
         if (!voice.length) toast("Voice-over was not available, so this video has music only");
+        else {
+          // fit every scene to its spoken narration so the voice is never cut off
+          const fitted = retimeToVoice(scene.data, voice, { lock: !!extractConstraints(text).duration });
+          if (fitted.changed) scene = { ...scene, data: fitted.board, duration: fitted.board.duration };
+          if (voice.engines && voice.engines.phone && !voice.engines.gemini) toast("Used your phone's voice. The AI voice was not available right now.");
+        }
       }
       scene = { ...scene, voice };
       if (scene.type === "video" && !videoSupported()) scene = { ...scene, type: "image", data: scene.data ? { ...scene.data, still: true } : null };

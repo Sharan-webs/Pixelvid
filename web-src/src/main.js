@@ -8,7 +8,6 @@ import { renderImage, renderVideo, videoSupported } from "./engine.js";
 import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS } from "./config.js";
 import { icon } from "./icons.js";
 import { startTerrain } from "./bg.js";
-import { startFog } from "./fogbox.js";
 import { $, $$, h, fmt, relTime, toast, sleep, uid } from "./ui.js";
 
 const app = document.getElementById("app");
@@ -884,24 +883,78 @@ async function addMsg(chat, msg) {
   renderDrawer();
 }
 
+const SVGNS = "http://www.w3.org/2000/svg";
+const rr = (a, b) => a + Math.random() * (b - a);
+function svgEl(tag, attrs) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+
+// the moving picture shown instead of a live preview: drifting fog, flowing waves, floating shapes (all random per video)
+function ambientLayers() {
+  const box = h("div", { class: "amb" });
+  for (let i = 0; i < 6; i++) {
+    const f = h("div", { class: "fog" });
+    f.style.cssText = `--x:${rr(-30, 90).toFixed(0)}%;--y:${rr(-10, 90).toFixed(0)}%;--s:${rr(70, 140).toFixed(0)}%;--o:${rr(0.5, 0.95).toFixed(2)};--d:${rr(9, 20).toFixed(1)}s;--dx:${rr(-40, 40).toFixed(0)}%;--dy:${rr(-30, 30).toFixed(0)}%;animation-delay:${(-rr(0, 14)).toFixed(1)}s`;
+    box.append(f);
+  }
+  box.append(h("div", { class: "beam" }));
+  const waves = svgEl("svg", { class: "waves", viewBox: "0 0 400 200", preserveAspectRatio: "none" });
+  for (let i = 0; i < 5; i++) {
+    const y = 70 + i * 18, a = rr(8, 22), k = rr(0.8, 1.8);
+    let d = `M-400 ${y}`;
+    for (let x = -400; x <= 800; x += 50) d += ` Q${x + 25} ${(y + (((x / 50) | 0) % 2 ? a : -a) * k).toFixed(1)} ${x + 50} ${y}`;
+    const p = svgEl("path", { d, fill: "none", stroke: "#fff", "stroke-width": rr(0.6, 1.6).toFixed(2), "stroke-opacity": rr(0.18, 0.6).toFixed(2) });
+    p.setAttribute("class", "wave");
+    p.style.cssText = `--d:${rr(7, 16).toFixed(1)}s;--y:${rr(-8, 8).toFixed(1)}px;animation-delay:${(-rr(0, 10)).toFixed(1)}s`;
+    waves.append(p);
+  }
+  box.append(waves);
+  const shapes = svgEl("svg", { class: "shapes", viewBox: "0 0 100 100", preserveAspectRatio: "none" });
+  for (let i = 0; i < 11; i++) {
+    const t = (Math.random() * 3) | 0, x = rr(5, 95), y = rr(8, 92), r = rr(2, 6);
+    const e = t === 0 ? svgEl("circle", { cx: x, cy: y, r }) : t === 1 ? svgEl("rect", { x: x - r, y: y - r, width: r * 2, height: r * 2, rx: 1 }) : svgEl("polygon", { points: `${x},${y - r} ${x + r},${y + r} ${x - r},${y + r}` });
+    e.setAttribute("class", "shape");
+    e.setAttribute("fill", t === 1 ? "none" : "rgba(255,255,255,.14)");
+    e.setAttribute("stroke", "rgba(255,255,255,.55)");
+    e.setAttribute("stroke-width", "0.35");
+    e.style.cssText = `--d:${rr(6, 15).toFixed(1)}s;--dx:${rr(-9, 9).toFixed(1)}px;--dy:${rr(-12, 12).toFixed(1)}px;--r:${rr(-90, 90).toFixed(0)}deg;animation-delay:${(-rr(0, 10)).toFixed(1)}s;transform-origin:${x}px ${y}px`;
+    shapes.append(e);
+  }
+  box.append(shapes);
+  return box;
+}
+
 function makeWork(chatId) {
   const el = h("div", { class: "work" },
-    h("div", { class: "pv" }),
+    ambientLayers(),
     h("div", { class: "wb" },
-      h("div", { class: "ph" }, h("b", {}, "Thinking"), h("span", {})),
-      h("div", { class: "pb ind" }, h("i")),
+      h("ul", { class: "steps" }, h("li", { class: "now wait" }, h("i"), h("span", {}))),
       h("div", { class: "note" }, "You can keep using pixelX while this runs.")));
-  return { chatId, el };
+  return { chatId, el, cur: "", labels: {} };
 }
+// every status line is written by the AI; each new one is added under the animation and the earlier ones tick off
 function setWork(phase, pct) {
-  if (!S.work) return;
-  const el = S.work.el;
-  $(".ph b", el).textContent = phase;
-  $(".ph span", el).textContent = pct == null ? "" : Math.round(pct * 100) + "%";
-  const pb = $(".pb", el);
-  pb.classList.toggle("ind", pct == null);
-  if (pct != null) $("i", pb).style.width = Math.round(pct * 100) + "%";
+  if (!S.work || !phase) return;
+  const el = S.work.el, ul = $(".steps", el);
+  let li = ul.lastElementChild;
+  if (S.work.cur !== phase) {
+    if (li && li.classList.contains("wait")) li.remove();
+    else if (li) { li.classList.remove("now"); li.classList.add("done"); const old = $("em", li); if (old) old.remove(); }
+    S.work.cur = phase;
+    li = h("li", { class: "now" }, h("i"), h("span", {}, phase), h("em", {}));
+    ul.append(li);
+    while (ul.children.length > 4) ul.firstElementChild.remove();
+  }
+  const em = $("em", li);
+  if (em) em.textContent = pct == null ? "" : Math.round(pct * 100) + "%";
   stick();
+}
+function showAmbient() { if (S.work) S.work.el.classList.add("big"); }
+// maps the engine's stage names to the AI-written labels for this job
+function stageLabel(raw) {
+  const L = (S.work && S.work.labels) || {}, t = String(raw || "").toLowerCase();
+  if (/sound|audio|music/.test(t)) return L.audio || raw;
+  if (/finish|pack|sav|mux|encod/.test(t)) return L.pack || raw;
+  if (/build|scene/.test(t)) return L.build || raw;
+  return L.render || raw;
 }
 
 function buildHistory(chat, mode, text) {
@@ -934,21 +987,22 @@ async function send(text, mode) {
   try {
     const convo = buildHistory(chat, mode, text);
     let provider = "";
-    setWork("Thinking", null);
     const out = await think({
       api: S.api, convo, text, mode, facts: appFacts(),
-      onStatus: (s) => setWork(s, null),
+      onStatus: (s, info) => { setWork(s, null); if (info && info.kind === "create") showAmbient(); },
       onUsage: (r) => { provider = r.provider || provider; db.trackUsage(r.provider, r.tokens).catch(() => {}); },
       onError: (e) => db.logEvent(S.user.phone, "AI: " + e.message),
     });
     let media = null, final = null;
+    if (out.labels) S.work.labels = out.labels;
+    if (out.kind !== "chat") showAmbient();
     if (out.kind === "chat") final = { text: out.text };
     else {
       let scene = out.scene;
       // spoken narration, recorded before rendering (Gemini voice first, the phone's own voice as backup)
       let voice = [];
       if (scene.type === "video" && scene.data && scene.data.voice && scene.data.voice.enabled) {
-        setWork("Recording the voice-over", null);
+        setWork((out.labels && out.labels.voice) || "Recording the voice", null);
         try {
           voice = await recordVoiceover(S.api, scene.data, { onStatus: (s) => setWork(s, null), onError: (e) => db.logEvent(S.user.phone, "Voice: " + e.message) });
         } catch (e) { voice = []; }
@@ -975,7 +1029,7 @@ async function send(text, mode) {
           db.logEvent(S.user.phone, "Render: " + e.message);
           attempts++;
           if (attempts >= 3) throw new Error("I could not finish that scene. Try a simpler idea.");
-          setWork("Fixing the scene", null);
+          setWork((out.labels && out.labels.fix) || "Fixing", null);
           scene = { ...(await out.repair(e.message)), voice };
           if (scene.type === "video" && !videoSupported()) scene = { ...scene, type: "image", data: scene.data ? { ...scene.data, still: true } : null };
         }
@@ -1005,38 +1059,22 @@ async function renderScene(p) {
   const isVideo = p.type === "video";
   native.renderStart();
   let lastNote = 0;
-  // The person never sees the frames being drawn. The box shows drifting fog instead,
-  // and the real canvas stays in the page, invisible, because the encoder reads from it.
-  const STAGE = { "Building scene": "Generating", "Rendering": "Rendering", "Adding sound": "Adding audio", "Finishing": "Packing" };
-  const showFog = () => {
-    if (!S.work) return;
-    const pv = $(".pv", S.work.el);
-    if (!pv.querySelector(".fog")) startFog(pv);
-    S.work.el.classList.add("has-pv");
-  };
-  const onCanvas = (c) => {
-    if (!S.work) return;
-    c.classList.add("hid-canvas");
-    $(".pv", S.work.el).append(c);
-    showFog();
-  };
-  showFog();
-  setWork("Generating", null);
+  const onCanvas = () => {}; // no live preview: the person sees the calm animation until the finished video is ready
   try {
     let out;
     if (isVideo) {
       out = await renderVideo({
         code: p.code, data: p.data, voice: p.voice, duration: p.duration, orientation: p.orientation, onCanvas,
         onProgress: (pct, label) => {
-          const shown = STAGE[label] || label;
-          setWork(shown, pct);
-          if (Date.now() - lastNote > 900) { lastNote = Date.now(); native.renderProgress(pct * 100, shown); }
+          setWork(stageLabel(label), pct);
+          if (Date.now() - lastNote > 900) { lastNote = Date.now(); native.renderProgress(pct * 100, label); }
         },
       });
     } else {
+      setWork(stageLabel("Rendering"), null);
       out = await renderImage({ code: p.code, data: p.data, orientation: p.orientation === "portrait" ? "square" : p.orientation, onCanvas });
     }
-    setWork("Saving", null);
+    setWork(stageLabel("Packing"), null);
     native.renderProgress(99, "Saving");
     const name = `pixelX_${Date.now()}.${isVideo ? "mp4" : "png"}`;
     const saved = await native.saveMedia(name, out.mime, out.blob, true);
@@ -1044,7 +1082,6 @@ async function renderScene(p) {
     return { type: isVideo ? "video" : "image", name, gallery: saved.gallery || "", dur: isVideo ? out.duration : 0, w: out.width, h: out.height };
   } finally {
     native.renderEnd();
-    if (S.work) { const pv = $(".pv", S.work.el); pv.innerHTML = ""; S.work.el.classList.remove("has-pv"); }
   }
 }
 

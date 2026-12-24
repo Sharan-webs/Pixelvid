@@ -43,6 +43,7 @@ Reply with ONE JSON object and nothing else (no markdown fences, no text around 
   "detail": "none" | "some" | "full",    // how much the person specified: nothing, some details, or a full brief or script
   "instructions": [ { "kind": "length"|"orientation"|"slides"|"text"|"style"|"colour"|"language"|"content"|"audio"|"other", "text": text } ],   // every explicit requirement the person gave, one per item
   "language": text,        // the language of your reply and of the words on screen
+  "status": object | null, // video or image only: short live progress labels for the person's screen, written in their language and specific to THIS job (2 to 6 words each, no full stops): {"plan": ..., "check": ..., "build": ..., "fix": ..., "voice": ..., "render": ..., "audio": ..., "pack": ...}. Example for a video about oceans: {"plan":"Mapping the ocean story","render":"Painting the waves"}. null for plain chat.
   "reply": text,           // chat: your full answer. Video or image: one or two friendly sentences saying what you made. For a presentation add a short numbered list of your slides, one per line.
   "renderStyle": "motion2d" | "scene3d" | null,
   "storyboard": object | null,     // required when renderStyle is motion2d
@@ -83,6 +84,16 @@ Available on api:
   api.gradient(topColour, bottomColour)               // a texture, useful as scene.background
   api.stars(count, radius, size, colourHex)           // a Points object
   api.bloom({ strength, radius, threshold })          // optional glow, call once during setup
+Cinematic helpers (use them, they make the picture look professional):
+  api.shadows()                                       // soft shadows; call first, then set mesh.castShadow / receiveShadow = true
+  api.rig({ key, fill, rim, sky, ground, ambient, intensity })   // three-point lighting in one call; returns { key, fill, rim }
+  api.fog(colour, density)                            // atmosphere; density 0.02 (light) to 0.08 (thick); also sets the background colour
+  api.material(kind, colour)                          // kind: matte, clay, metal, gold, glass, neon, plastic
+  api.glow(colour, size, opacity)                     // soft additive sprite for suns, lamps, magic; add it with scene.add
+  api.dust(count, spread, size, colour)               // drifting particles; call dust.tick(t, speed) inside update
+  api.floor(colour, y, size)                          // reflective ground that catches light
+  api.dolly(t, [x,y,z] from, [x,y,z] to, [x,y,z] lookAt, t0, t1)  // smooth eased camera move, call inside update
+  api.orbit(t, radius, height, angle0, angle1, [x,y,z] lookAt)     // camera circles the subject, call inside update
   api.music(mood, volume)  moods: calm, cinematic, epic, dark, happy, mystery
   api.tone(freq, start, dur, type, vol)   api.noise(start, dur, vol, cutoff)   api.hit(start, vol)
 Not allowed: document, window, fetch, timers, eval, imports, loading anything from a URL. Use only THREE built-ins.
@@ -98,6 +109,8 @@ ${SKILLS.design}
 ${SKILLS.motion}
 
 ${SKILLS.scene3d}
+
+BEFORE YOU WRITE, DECIDE SILENTLY: the hero and its parts, the 3-colour palette plus one accent, the light set-up, the camera move with start and end positions, and the opening, middle and ending beats. Then write the code so every one of those is really in it. Check that the first frame already looks finished and that nothing in the update function allocates objects.
 
 OUTPUT
 Write one short friendly sentence for the person, then exactly one block and nothing after it:
@@ -262,6 +275,30 @@ export function enforce(sb, text, intent, fixedOrientation, opts = {}) {
 }
 
 // -------------------------------------------------------------- the pipeline --
+const LABEL_SYSTEM = `You write the live status line shown while an app reads a message. Read the person's message fully, then answer with ONE JSON object and nothing else: {"label": text, "kind": "chat" | "create"}.
+- kind "create": they want a video, an image, a script turned into a video, a slideshow or any visual made. kind "chat": anything else (questions, talk, help, settings, writing).
+- label: 2 to 5 words, no full stop, in the SAME language as the message, describing what is happening right now. It must fit this exact message, for example "Reading your script", "Understanding your idea", "Thinking it through", "Looking that up", "Checking your credits". Never reuse a stock phrase when a more specific one fits.`;
+
+/** One tiny, fast AI call that names what the app is doing for this exact message. Never blocks or throws. */
+async function quickLabel(api, text, onUsage) {
+  try {
+    const r = await complete(api, [{ role: "system", content: LABEL_SYSTEM }, { role: "user", content: String(text).slice(0, 2500) }], { maxTokens: 120 });
+    if (onUsage) onUsage(r);
+    const j = parseJson(r.text);
+    const label = j && typeof j.label === "string" ? j.label.replace(/[.\s]+$/g, "").trim().slice(0, 40) : "";
+    if (!label) return null;
+    return { label, kind: j.kind === "create" ? "create" : "chat" };
+  } catch (e) { return null; }
+}
+
+const cleanLabels = (st) => {
+  const out = {};
+  if (st && typeof st === "object") for (const k of ["plan", "check", "build", "fix", "voice", "render", "audio", "pack"]) {
+    if (typeof st[k] === "string" && st[k].trim()) out[k] = st[k].replace(/[.\s]+$/g, "").trim().slice(0, 44);
+  }
+  return out;
+};
+
 const trimHistory = (convo) => convo.map((m) => ({ role: m.role, content: String(m.content).slice(0, 3500) }));
 
 async function callJson(api, messages, { onUsage, onError, maxTokens = 16000 } = {}) {
@@ -276,47 +313,6 @@ async function callJson(api, messages, { onUsage, onError, maxTokens = 16000 } =
   return { json: j, raw: r.text };
 }
 
-// ------------------------------------------------------- live status lines --
-// While the director works, a tiny second request reads the person's message in full and
-// writes the status lines itself ("Understanding your idea", "Thinking", "Writing the
-// script"...), so they fit what was actually asked. They change every few seconds and
-// the last one stays until the answer arrives. If that request fails, the pipeline's own
-// plain labels are shown instead and nothing else is affected.
-const STATUS_SYSTEM = `You write the short status lines an assistant app shows while it works on a message.
-Read the person's whole message, then reply with ONE JSON object and nothing else:
-{"steps": [text, text, text, text]}
-Rules:
-- 4 lines, in order, each 2 to 4 words, no full stop, no emoji, no quotes inside.
-- Each line says what the assistant is doing with THIS message, in the same language the person wrote in.
-- If the message is a question, a chat or a request for help: lines like reading it, thinking it through, finding the answer. Never say "idea", "script", "video" or "scenes" for those.
-- If it is a script, an idea or a request to make a video, image or presentation: lines like understanding your idea, shaping the story, planning the scenes, choosing the look.
-- Never repeat a line. Never mention AI models, companies or tools.`;
-
-function liveStatus(api, text, onStatus, onUsage) {
-  let labels = [];
-  let idx = 0;
-  let timer = 0;
-  let done = false;
-  const show = () => { if (!done && labels[idx]) onStatus(labels[idx]); };
-  complete(api, [{ role: "system", content: STATUS_SYSTEM }, { role: "user", content: String(text).slice(0, 4000) }], { maxTokens: 160 })
-    .then((r) => {
-      if (onUsage) onUsage(r);
-      const j = parseJson(r.text);
-      const steps = j && Array.isArray(j.steps) ? j.steps.map((x) => String(x || "").replace(/["{}]/g, "").trim().slice(0, 40)).filter(Boolean).slice(0, 5) : [];
-      if (done || !steps.length) return;
-      labels = steps;
-      idx = 0;
-      show();
-      timer = setInterval(() => { if (idx < labels.length - 1) { idx++; show(); } else clearInterval(timer); }, 3200);
-    })
-    .catch(() => { /* the plain labels below are used */ });
-  return {
-    // the pipeline's own labels only show when the AI lines are not available
-    fallback: (s) => { if (!labels.length) onStatus(s); },
-    stop: () => { done = true; clearInterval(timer); },
-  };
-}
-
 const kitCode = "return api.kit.play(api, scene, camera, THREE, api.data);";
 
 /**
@@ -325,37 +321,34 @@ const kitCode = "return api.kit.play(api, scene, camera, THREE, api.data);";
  * Returns { kind: "chat", text } or { kind: "media", text, scene, repair(errorMessage) }.
  */
 export async function think({ api, convo, text, mode, facts = "", onStatus = () => {}, onUsage, onError }) {
-  const live = liveStatus(api, text, onStatus, onUsage);
-  try {
-    return await thinkRun({ api, convo, text, mode, facts, onStatus: live.fallback, onUsage, onError });
-  } finally {
-    live.stop();
-  }
-}
-
-async function thinkRun({ api, convo, text, mode, facts = "", onStatus = () => {}, onUsage, onError }) {
   const base = [{ role: "system", content: directorSystem(facts) }, ...trimHistory(convo)];
-  onStatus("Understanding your idea");
+  // a tiny parallel call names this exact message ("Reading your script", "Thinking it through", ...)
+  let first = true;
+  const lab = quickLabel(api, text, onUsage).then((q) => { if (q && first) onStatus(q.label, { kind: q.kind }); return q; });
   let { json: plan, raw } = await callJson(api, base, { onUsage, onError });
+  first = false;
+  await lab;
   if (!plan) return { kind: "chat", text: String(raw || "").replace(/[{}"]/g, "").slice(0, 1200) || "Sorry, I could not do that. Please try again." };
 
+  const labels = cleanLabels(plan.status);
+  const L = (k, dflt) => labels[k] || dflt;
   let intent = plan.intent === "video" || plan.intent === "image" ? plan.intent : "chat";
   if (mode === "video" || mode === "image") intent = mode;
   if (intent === "chat") return { kind: "chat", text: String(plan.reply || "").trim() || "How can I help?" };
 
-  onStatus("Planning the story");
+  onStatus(L("plan", "Planning"), { kind: "create" });
   let style = plan.renderStyle === "scene3d" ? "scene3d" : "motion2d";
   if (style === "motion2d" && !plan.storyboard && plan.sceneBrief) style = "scene3d";
   const reply = String(plan.reply || "").trim() || (intent === "video" ? "Here is your video." : "Here is your image.");
 
-  if (style === "scene3d") return build3d({ api, base, plan, text, intent, reply, onStatus, onUsage, onError });
+  if (style === "scene3d") return build3d({ api, base, plan, text, intent, reply, labels, L, onStatus, onUsage, onError });
 
   // ---- 2D motion graphics: enforce, repair once, build
-  onStatus("Checking every detail");
+  onStatus(L("check", "Checking"), { kind: "create" });
   const quality = plan.detail !== "full";
   let checked = enforce(plan.storyboard, text, intent, plan.storyboard && plan.storyboard.orientation, { quality });
   if (checked.issues.length) {
-    onStatus("Refining the plan");
+    onStatus(L("fix", "Refining"), { kind: "create" });
     const fixMsg = `Check against the person's instructions found these problems:\n- ${checked.issues.join("\n- ")}\n\nReturn the complete corrected JSON object (same fields as before, with the storyboard fixed). Keep everything that was already right. Nothing else.`;
     try {
       const again = await callJson(api, [...base, { role: "assistant", content: JSON.stringify(plan).slice(0, 12000) }, { role: "user", content: fixMsg }], { onUsage, onError });
@@ -370,6 +363,7 @@ async function thinkRun({ api, convo, text, mode, facts = "", onStatus = () => {
   let attempt = 0;
   return {
     kind: "media",
+    labels,
     text: String(plan.reply || reply).trim() || reply,
     scene: makeScene(sb),
     // called when rendering threw an error: drop risky custom code first, then ask the AI once
@@ -389,7 +383,7 @@ async function thinkRun({ api, convo, text, mode, facts = "", onStatus = () => {
   };
 }
 
-async function build3d({ api, base, plan, text, intent, reply, onStatus, onUsage, onError }) {
+async function build3d({ api, base, plan, text, intent, reply, labels, L, onStatus, onUsage, onError }) {
   const c = extractConstraints(text);
   const orientation = c.orientation || (["portrait", "landscape", "square"].includes(plan.orientation) ? plan.orientation : "landscape");
   const len = intent === "image" ? "an image" : `a video of ${c.duration || "the length given in the brief"} seconds`;
@@ -397,29 +391,30 @@ async function build3d({ api, base, plan, text, intent, reply, onStatus, onUsage
   let messages = [{ role: "system", content: builderSystem() }, { role: "user", content: brief }];
   let attempt = 0;
   const run = async (status) => {
-    onStatus(status);
+    onStatus(status, { kind: "create" });
     const r = await complete(api, messages, { maxTokens: 24000, onError });
     if (onUsage) onUsage(r);
     const p = parseScene(r.text);
     return { p, r };
   };
-  let { p, r } = await run("Building the 3D scene");
+  let { p, r } = await run(L("build", "Building"));
   if (!p.code) {
     messages = [...messages, { role: "assistant", content: r.text.slice(0, 1500) }, { role: "user", content: "Send the complete scene block now, as instructed. Make it shorter if needed." }];
-    ({ p, r } = await run("Building the 3D scene"));
+    ({ p, r } = await run(L("build", "Building")));
   }
   if (!p.code) throw new Error("I could not build that scene. Try a simpler idea.");
   const toScene = (pp) => ({ type: intent, duration: c.duration || pp.duration, orientation: c.orientation || pp.orientation || orientation, code: pp.code, data: null });
   let last = r.text;
   return {
     kind: "media",
+    labels,
     text: reply,
     scene: toScene(p),
     async repair(errorMessage) {
       attempt++;
       if (attempt > 2) throw new Error("I could not finish that scene. Try a simpler idea.");
       messages = [...messages, { role: "assistant", content: last.slice(0, 7000) }, { role: "user", content: `The scene failed: ${errorMessage}\nFix it and send the complete corrected scene block.` }];
-      const out = await run("Fixing the scene");
+      const out = await run(L("fix", "Fixing"));
       if (!out.p.code) throw new Error("I could not finish that scene. Try a simpler idea.");
       last = out.r.text;
       return toScene(out.p);

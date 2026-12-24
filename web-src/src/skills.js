@@ -151,27 +151,18 @@ Work in stages and do not skip one: understand the request, recall what you reli
 - Music is automatically lowered while the voice-over speaks.`,
 
   scene3d: `3D SCENES (only when the person asks for a 3D look, an object, a world or an animation rather than a presentation)
-THE SHOT
-- Decide the single hero first: one object, one place or one idea. Everything else only supports it. Never end up with a generic glowing sphere.
-- Compose in three depths: a foreground element close to the camera and slightly out of focus in feeling (dark, large, partly cropped), the hero in the middle, a background that fades into fog. Depth is what makes it look expensive.
-- Structure the time: the first 15 percent reveals (fade or rise in, the camera already moving), the middle shows the hero from its best angle, the last 15 percent settles or pulls back. Nothing is ever perfectly still.
-- The camera is the director: a slow dolly in or out, an orbit of 20 to 60 degrees, or a gentle drift with a tiny handheld sway (sin of t at low frequency, under 0.05 units). Always ease the move (api.ease.inOut) and call camera.lookAt every frame at the hero or just beside it.
-LIGHT AND MATERIAL
-- Three lights at least: a warm key from one side and above, a cool fill at about a third of the key, and a rim light from behind that outlines the hero. Add a HemisphereLight at low strength so shadows are never black.
-- Tone mapping is already filmic, so use light strengths of 1 to 4, not 20. Colours: pick one dominant hue, one accent and a neutral. Background is a dark or soft gradient, never flat black or pure white.
-- Materials: MeshStandardMaterial with roughness 0.15 to 0.4 and metalness 0.6 to 1 for glass, chrome and gold looks. MeshPhysicalMaterial with clearcoat 1 for car paint and candy looks. MeshBasicMaterial with transparent, opacity and AdditiveBlending for glow, beams and particles. Emissive colours for anything that should look lit.
-- Add scene.fog = new THREE.FogExp2(colour, 0.04 to 0.12) matching the background colour, so far objects melt away.
-BUILDING THINGS THAT LOOK REAL
-- Combine primitives with taste: bevel by stacking a slightly larger thin shape, use LatheGeometry for vases, bottles and wheels, TorusKnotGeometry and IcosahedronGeometry (detail 1 or 2) for crystals and abstract forms, ExtrudeGeometry with a Shape for logos and icons, TubeGeometry along a CatmullRomCurve3 for ribbons, cables and roads.
-- Use InstancedMesh for anything repeated (stars, cities, grass, rain, confetti, debris): one mesh, hundreds of copies, set with a dummy Object3D and updated in update(t). Keep total triangles under about 150 thousand and instances under 3000.
-- Terrain and waves: a PlaneGeometry with many segments, displaced in setup by a sum of 2 or 3 sines (or by api.random based noise) with the normals recomputed; animate by moving the mesh or the sine phases, not by rebuilding.
-- Particles: Points with a small additive circular sprite made by api.canvas, size 0.05 to 0.2, drifting slowly. Dust in a light beam, embers, snow and fireflies all come from this.
-MOTION
-- Everything moves on curves, never linearly: ease every start and stop, offset the phase of repeated things so they do not move in lockstep, add a secondary motion (a small wobble, a delayed follow) to anything that was pushed.
-- Reveal with scale from 0.85 to 1 and opacity, with a stagger of 0.08 to 0.15 seconds between items. Rotate heroes slowly (0.2 to 0.5 radians per second).
-- Text planes: face the camera, stay inside the frame, appear after the hero is established, hold at least 2 seconds, and use large weights with generous margins.
-PHONE LIMITS
-- Build everything once; update only changes positions, rotations, scales, opacities and uniforms. No allocation inside update. Avoid more than 6 lights, avoid huge transparent overlapping planes, and use bloom only when things glow, with a high threshold so text stays sharp.`,
+Think like a cinematographer and a lighting artist, not like a programmer.
+- ONE HERO. Decide the single subject and build it from several parts (a body, details, small accents), not one bare primitive. Group the parts, name them in your head, and give each its own material.
+- THREE LAYERS OF DEPTH: a foreground element (out of focus or partly cropped), the hero in the middle, and a background (gradient, stars, far shapes). Add atmosphere with api.fog and api.dust so the layers separate.
+- LIGHT IT: call api.rig for key, fill and rim light, use api.floor under objects, and api.shadows when the subject stands on something. Warm key with a cool fill looks cinematic; choose a palette of 3 colours plus one accent and keep to it.
+- MATERIALS: api.material gives metal, glass, clay, neon and plastic. Use roughness and metalness on purpose; avoid flat default grey. Emissive parts plus api.bloom (threshold 0.6 or higher) make things glow without washing out text.
+- CAMERA ALWAYS MOVES, slowly: api.dolly for push-ins and pulls, api.orbit for reveals. Ease every move; never a hard cut or a static camera. For an image, pick the strongest angle for t = 3 seconds.
+- STORY IN TIME: an opening reveal (about the first 20 percent: fade or rise in, camera settles), a middle where the subject acts (rotate, assemble, pulse), a calm ending. Stagger parts so they arrive one after another with ease.back or ease.out instead of everything at once.
+- LOOKS ALIVE: tiny constant motion on everything (a slow float, a gentle sway, light that drifts). Particles drift, they never freeze.
+- TEXT: api.text planes face the camera, stay inside the frame, are large enough to read on a phone, and fade in and out with opacity. Put short titles over calm areas of the picture.
+- PHONE SAFE: under about 150 meshes, particle counts under 1500, shadow maps only when needed. Build everything once during setup; update only moves things.
+- RULES OF GOOD TASTE: avoid pure black and pure white, avoid rainbow colours, never make a generic glowing sphere unless the person asked for one.`,
+
 };
 
 // which skills to load for which kind of job

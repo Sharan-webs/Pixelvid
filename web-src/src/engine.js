@@ -365,6 +365,7 @@ function makeStage(W, H, duration, withAudio, data, voice) {
   const audio = withAudio ? new AudioKit(new OfflineAudioContext(2, Math.ceil(SAMPLE_RATE * duration), SAMPLE_RATE), duration) : null;
   let bloomCfg = null;
   let composer = null;
+  let shadowsOn = false;
 
   const api = {
     width: W, height: H, duration, random: rnd, ease, kit, data: data || null,
@@ -439,6 +440,107 @@ function makeStage(W, H, duration, withAudio, data, voice) {
     },
     bloom(o = {}) {
       bloomCfg = { strength: o.strength ?? 0.8, radius: o.radius ?? 0.5, threshold: o.threshold ?? 0.2 };
+    },
+    // ---- cinematic helpers (all optional; they only use three.js built-ins)
+    /** key + fill + rim + ambient, the standard three-point light set. Returns { key, fill, rim }. */
+    rig(o = {}) {
+      const k = o.intensity ?? 1;
+      scene.add(new THREE.HemisphereLight(o.sky ?? 0xbfd4ff, o.ground ?? 0x1a1410, (o.ambient ?? 0.45) * k));
+      const key = new THREE.DirectionalLight(o.key ?? 0xfff0dc, 2.6 * k);
+      key.position.set(4, 6, 5);
+      const fill = new THREE.DirectionalLight(o.fill ?? 0x7a98ff, 0.8 * k);
+      fill.position.set(-5, 2, 3);
+      const rim = new THREE.DirectionalLight(o.rim ?? 0xffffff, 2.2 * k);
+      rim.position.set(-2, 4, -6);
+      if (shadowsOn) {
+        key.castShadow = true;
+        key.shadow.mapSize.set(1024, 1024);
+        const c = key.shadow.camera; c.left = -8; c.right = 8; c.top = 8; c.bottom = -8; c.near = 0.5; c.far = 30;
+        key.shadow.bias = -0.0004;
+      }
+      scene.add(key, fill, rim);
+      return { key, fill, rim };
+    },
+    /** turn on soft shadows (call before rig); then set mesh.castShadow / mesh.receiveShadow */
+    shadows() {
+      shadowsOn = true;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    },
+    /** atmospheric fog; use the same colour as the background so far things fade into it */
+    fog(color = 0x0a0d14, density = 0.045) {
+      scene.fog = new THREE.FogExp2(color, density);
+      if (!(scene.background && scene.background.isTexture)) scene.background = new THREE.Color(color);
+    },
+    /** ready-made materials: matte, clay, metal, glass, neon, gold, plastic */
+    material(kind = "matte", color = 0xdddddd) {
+      const c = new THREE.Color(color);
+      switch (kind) {
+        case "metal": return new THREE.MeshStandardMaterial({ color: c, metalness: 1, roughness: 0.28 });
+        case "gold": return new THREE.MeshStandardMaterial({ color: 0xffc766, metalness: 1, roughness: 0.22 });
+        case "glass": return new THREE.MeshPhysicalMaterial({ color: c, metalness: 0, roughness: 0.05, transmission: 0.9, thickness: 0.6, ior: 1.45, transparent: true });
+        case "neon": return new THREE.MeshStandardMaterial({ color: 0x000000, emissive: c, emissiveIntensity: 2.4 });
+        case "plastic": return new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.15 });
+        case "clay": return new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, metalness: 0 });
+        default: return new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, metalness: 0.05 });
+      }
+    },
+    /** a soft glowing sprite (lights, suns, magic). size is in world units */
+    glow(color = 0xffffff, size = 3, opacity = 0.8) {
+      const tex = api.canvas(128, 128, (ctx, w, h) => {
+        const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+        g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.25, "rgba(255,255,255,0.55)"); g.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      });
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
+      sp.scale.set(size, size, 1);
+      return sp;
+    },
+    /** floating dust or sparks. Call points.tick(t) inside update to make them drift. */
+    dust(count = 400, spread = 8, size = 0.05, color = 0xffffff) {
+      count = Math.min(3000, Math.max(1, count | 0));
+      const pos = new Float32Array(count * 3), base = new Float32Array(count * 3), ph = new Float32Array(count);
+      for (let i = 0; i < count; i++) {
+        base[i * 3] = (rnd() - 0.5) * spread * 2; base[i * 3 + 1] = (rnd() - 0.5) * spread; base[i * 3 + 2] = (rnd() - 0.5) * spread * 2;
+        ph[i] = rnd() * 6.283;
+      }
+      pos.set(base);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      const tex = api.canvas(64, 64, (ctx, w, h) => {
+        const gr = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+        gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
+      });
+      const pts = new THREE.Points(g, new THREE.PointsMaterial({ color, size, map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+      pts.tick = (t, speed = 0.25) => {
+        for (let i = 0; i < count; i++) {
+          const p = ph[i];
+          pos[i * 3] = base[i * 3] + Math.sin(t * speed + p) * 0.35;
+          pos[i * 3 + 1] = base[i * 3 + 1] + Math.sin(t * speed * 1.3 + p * 2) * 0.3;
+          pos[i * 3 + 2] = base[i * 3 + 2] + Math.cos(t * speed * 0.8 + p) * 0.35;
+        }
+        g.attributes.position.needsUpdate = true;
+      };
+      return pts;
+    },
+    /** a large floor that catches light and shadow */
+    floor(color = 0x11141c, y = -1.2, size = 60) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.25 }));
+      m.rotation.x = -Math.PI / 2; m.position.y = y; m.receiveShadow = true;
+      return m;
+    },
+    /** smooth camera move from one position to another while looking at a target, between seconds t0 and t1 */
+    dolly(t, from, to, look = [0, 0, 0], t0 = 0, t1 = duration) {
+      const k = ease.inOut((t - t0) / Math.max(0.001, t1 - t0));
+      camera.position.set(from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k, from[2] + (to[2] - from[2]) * k);
+      camera.lookAt(look[0], look[1], look[2]);
+    },
+    /** camera circles the target; angle0 and angle1 in radians over the whole video */
+    orbit(t, radius = 6, height = 1.5, a0 = -0.5, a1 = 0.5, look = [0, 0, 0]) {
+      const a = a0 + (a1 - a0) * ease.smooth(t / Math.max(0.001, duration));
+      camera.position.set(look[0] + Math.sin(a) * radius, look[1] + height, look[2] + Math.cos(a) * radius);
+      camera.lookAt(look[0], look[1], look[2]);
     },
     music: (m, v, seed) => audio && audio.music(m, v, seed),
     sfx: (...a) => audio && audio.sfx(...a),

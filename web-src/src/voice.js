@@ -64,25 +64,34 @@ function makeLimiter(sleep, now) {
   };
 }
 
-// How the narrator should sound. Kept to a few words on purpose: long directions get read aloud by the voice model.
-function direction(voice) {
-  const st = String(voice.style || "").toLowerCase().replace(/[^a-z ,-]/g, " ").replace(/\b(voice|tone|narrat\w*|say|speak|read|in|a|an|the|and|with)\b/g, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 2).join(" ");
-  return `Say ${st || "warmly"}`;
-}
+// The voice model reads whatever text it is given, including any "say it like this" line placed before the words,
+// so ONLY the words to be spoken are sent. The manner of speaking comes from the choice of voice instead.
+
+// Sentences that are instructions for making the video, not words for the viewer. They are never spoken.
+const INSTRUCTION = [
+  /\b(?:voice[- ]?over|narrator|narration|text[- ]to[- ]speech|tts|voice style|tone of voice|storyboard|orientation|aspect ratio|on[- ]screen text)\b/i,
+  /\b(?:portrait|landscape|square)\s+(?:video|mode|format|orientation)\b/i,
+  /\b\d+\s*(?:-|\s)?(?:seconds?|secs?|minutes?)\s+(?:long\b|video|clip|duration)/i,
+  /^\s*(?:please\s+)?(?:make|create|generate|build|produce|use|add|include|keep|write|show|do not|don't|never|always|speak|say|read|narrate|sound|talk)\b[^.!?]*\b(?:video|slide|scene|voice|narrat\w*|vocals?|audio|music|seconds?|tone|style|instruction\w*|prompt)\b/i,
+  /\b(?:as (?:you|the user|the person) (?:asked|requested|instructed)|per (?:your|the) (?:instructions?|request)|the (?:user|person) (?:asked|wants|requested))\b/i,
+];
 
 // Only the words to be spoken: no stage directions, speaker labels, markdown or instructions.
 export function spokenText(t) {
-  return String(t || "")
-    .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*(?=\s|$)/g, " ")
+  const clean = String(t || "")
+    .replace(/\[[^\]]*\]|\([^)]*\)/g, " ")
     .replace(/^\s*(narrator|voice|voice-over|voiceover|speaker)\s*[:\-]\s*/gim, "")
-    .replace(/\b(say|read|speak) (this )?(in|with|warmly|slowly|clearly)[^.:]*:\s*/gi, "")
+    .replace(/(^|[.!?]\s+)(?:scene|slide|part|section)\s*(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[:\-)]\s*/gi, "$1")
     .replace(/[*_#`>]+/g, "")
     .replace(/\s+/g, " ").trim();
+  const sentences = clean.match(/[^.!?।。]+[.!?।。]*/g) || [clean];
+  const kept = sentences.filter((x) => x.trim() && !INSTRUCTION.some((re) => re.test(x)));
+  return (kept.length ? kept : []).join(" ").replace(/\s+/g, " ").trim();
 }
 
 function makeBody(text, voice, voiceName) {
   return JSON.stringify({
-    contents: [{ parts: [{ text: `${direction(voice)}: ${spokenText(text)}` }] }],
+    contents: [{ parts: [{ text: spokenText(text) }] }],
     generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
   });
 }
@@ -148,7 +157,7 @@ export function retimeToVoice(board, tracks, { lock = false } = {}) {
   return { board: next, changed: Math.abs(next.duration - total0) > 0.05 || sizes.some((s, i) => Math.abs(s - base[i]) > 0.25) };
 }
 
-export async function recordVoiceover(api, board, { onStatus = () => {}, onError, deps = {} } = {}) {
+export async function recordVoiceover(api, board, { onStatus = () => {}, onError, onLog = () => {}, deps = {} } = {}) {
   const d = {
     http: deps.http || nativeBridge.http,
     sleep: deps.sleep || defaultSleep,
@@ -159,7 +168,7 @@ export async function recordVoiceover(api, board, { onStatus = () => {}, onError
   const S = normalize(board, 1280, 720, board && board.duration);
   if (!S.voice.enabled) return [];
   const jobs = [];
-  S.scenes.forEach((sc, i) => { if (sc.narration) jobs.push({ scene: i, text: spokenText(sc.narration) }); });
+  S.scenes.forEach((sc, i) => { const t = spokenText(sc.narration); if (t) jobs.push({ scene: i, text: t }); });
   if (!jobs.length) return [];
   const state = { model: 0, limiter: makeLimiter(d.sleep, d.now), note: (m) => { if (onError) onError(new Error(m)); } };
   const engines = { gemini: 0, phone: 0 };
@@ -182,6 +191,10 @@ export async function recordVoiceover(api, board, { onStatus = () => {}, onError
     }
     if (r && r.samples && r.samples.length) {
       tracks.push({ scene: jobs[n].scene, samples: r.samples, sampleRate: r.sampleRate });
+      try {
+        const secs = r.samples.length / r.sampleRate, words = (jobs[n].text.match(/\S+/g) || []).length;
+        onLog(`Voice scene ${jobs[n].scene + 1}: ${words} words, ${secs.toFixed(1)}s audio${secs > words / 1.6 + 2 ? " (LONGER THAN THE TEXT, extra words may have been spoken)" : ""}: ${jobs[n].text.slice(0, 220)}`);
+      } catch (e) { /* logging only */ }
       if (useGemini && r.sampleRate === 24000 && state.model >= 0 && !r.fromPhone) engines.gemini++; else engines.phone++;
     }
   }

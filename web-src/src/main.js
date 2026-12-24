@@ -992,7 +992,7 @@ async function send(text, mode) {
       if (scene.type === "video" && scene.data && scene.data.voice && scene.data.voice.enabled) {
         setWork((out.labels && out.labels.voice) || "Recording the voice", null);
         try {
-          voice = await recordVoiceover(S.api, scene.data, { onStatus: (s) => setWork(s, null), onError: (e) => db.logEvent(S.user.phone, "Voice: " + e.message) });
+          voice = await recordVoiceover(S.api, scene.data, { onStatus: (s) => setWork(s, null), onError: (e) => db.logEvent(S.user.phone, "Voice: " + e.message), onLog: (t) => db.logEvent(S.user.phone, t, "voice") });
         } catch (e) { voice = []; }
         if (!voice.length) toast("Voice-over was not available, so this video has music only");
         else {

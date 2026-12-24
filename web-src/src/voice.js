@@ -64,15 +64,25 @@ function makeLimiter(sleep, now) {
   };
 }
 
-// How the narrator should sound. Gemini follows a plain-language direction placed before the words.
+// How the narrator should sound. Kept to a few words on purpose: long directions get read aloud by the voice model.
 function direction(voice) {
-  const manner = voice.style ? `in a ${voice.style} voice` : "warmly and expressively, like a friendly teacher telling a story";
-  return `Say ${manner}, with natural pauses between sentences and gentle emphasis on the key words`;
+  const st = String(voice.style || "").toLowerCase().replace(/[^a-z ,-]/g, " ").replace(/\b(voice|tone|narrat\w*|say|speak|read|in|a|an|the|and|with)\b/g, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 2).join(" ");
+  return `Say ${st || "warmly"}`;
+}
+
+// Only the words to be spoken: no stage directions, speaker labels, markdown or instructions.
+export function spokenText(t) {
+  return String(t || "")
+    .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*(?=\s|$)/g, " ")
+    .replace(/^\s*(narrator|voice|voice-over|voiceover|speaker)\s*[:\-]\s*/gim, "")
+    .replace(/\b(say|read|speak) (this )?(in|with|warmly|slowly|clearly)[^.:]*:\s*/gi, "")
+    .replace(/[*_#`>]+/g, "")
+    .replace(/\s+/g, " ").trim();
 }
 
 function makeBody(text, voice, voiceName) {
   return JSON.stringify({
-    contents: [{ parts: [{ text: `${direction(voice)}: ${text}` }] }],
+    contents: [{ parts: [{ text: `${direction(voice)}: ${spokenText(text)}` }] }],
     generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
   });
 }
@@ -149,7 +159,7 @@ export async function recordVoiceover(api, board, { onStatus = () => {}, onError
   const S = normalize(board, 1280, 720, board && board.duration);
   if (!S.voice.enabled) return [];
   const jobs = [];
-  S.scenes.forEach((sc, i) => { if (sc.narration) jobs.push({ scene: i, text: sc.narration }); });
+  S.scenes.forEach((sc, i) => { if (sc.narration) jobs.push({ scene: i, text: spokenText(sc.narration) }); });
   if (!jobs.length) return [];
   const state = { model: 0, limiter: makeLimiter(d.sleep, d.now), note: (m) => { if (onError) onError(new Error(m)); } };
   const engines = { gemini: 0, phone: 0 };

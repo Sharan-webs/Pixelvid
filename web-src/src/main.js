@@ -907,18 +907,6 @@ function ambientLayers() {
     waves.append(p);
   }
   box.append(waves);
-  const shapes = svgEl("svg", { class: "shapes", viewBox: "0 0 100 100", preserveAspectRatio: "none" });
-  for (let i = 0; i < 11; i++) {
-    const t = (Math.random() * 3) | 0, x = rr(5, 95), y = rr(8, 92), r = rr(2, 6);
-    const e = t === 0 ? svgEl("circle", { cx: x, cy: y, r }) : t === 1 ? svgEl("rect", { x: x - r, y: y - r, width: r * 2, height: r * 2, rx: 1 }) : svgEl("polygon", { points: `${x},${y - r} ${x + r},${y + r} ${x - r},${y + r}` });
-    e.setAttribute("class", "shape");
-    e.setAttribute("fill", t === 1 ? "none" : "rgba(255,255,255,.14)");
-    e.setAttribute("stroke", "rgba(255,255,255,.55)");
-    e.setAttribute("stroke-width", "0.35");
-    e.style.cssText = `--d:${rr(6, 15).toFixed(1)}s;--dx:${rr(-9, 9).toFixed(1)}px;--dy:${rr(-12, 12).toFixed(1)}px;--r:${rr(-90, 90).toFixed(0)}deg;animation-delay:${(-rr(0, 10)).toFixed(1)}s;transform-origin:${x}px ${y}px`;
-    shapes.append(e);
-  }
-  box.append(shapes);
   return box;
 }
 

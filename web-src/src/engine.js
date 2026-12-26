@@ -7,7 +7,7 @@ import { Muxer, ArrayBufferTarget } from "mp4-muxer";
 import * as kit from "./kit.js";
 
 const VIDEO_SIZES = { portrait: [720, 1280], landscape: [1280, 720], square: [720, 720] };
-const IMAGE_SIZES = { portrait: [960, 1280], landscape: [1280, 720], square: [1024, 1024] };
+import { frameSize } from "./frames.js";
 const SAMPLE_RATE = 48000;
 const FPS = 30;
 
@@ -618,7 +618,7 @@ async function loadFont() {
 
 export async function renderImage({ code, data, orientation = "square", onCanvas }) {
   await loadFont();
-  const [W, H] = IMAGE_SIZES[orientation] || IMAGE_SIZES.square;
+  const [W, H] = frameSize(orientation, "image");
   const stage = makeStage(W, H, 4, false, data);
   try {
     if (onCanvas) onCanvas(stage.canvas);
@@ -688,7 +688,7 @@ async function encodeAudio(buffer, choice, muxer) {
 export async function renderVideo({ code, data, voice, duration = 10, orientation = "portrait", onProgress, onCanvas, shouldCancel }) {
   if (!videoSupported()) throw new Error("This phone cannot encode video. Update Android System WebView and try again.");
   await loadFont();
-  const [W, H] = VIDEO_SIZES[orientation] || VIDEO_SIZES.portrait;
+  const [W, H] = frameSize(orientation, "video");
   duration = Math.min(180, Math.max(4, duration));
   const total = Math.round(duration * FPS);
   const report = (p, label) => onProgress && onProgress(Math.min(1, p), label);
@@ -765,7 +765,7 @@ export async function inspectScene3d({ code, data, orientation = "landscape", du
   let stage = null;
   try {
     await loadFont();
-    const [W0, H0] = VIDEO_SIZES[orientation] || VIDEO_SIZES.landscape;
+    const [W0, H0] = frameSize(orientation, "video");
     const W = Math.round(W0 / 4), H = Math.round(H0 / 4);
     duration = Math.min(180, Math.max(4, duration));
     stage = makeStage(W, H, duration, false, data);

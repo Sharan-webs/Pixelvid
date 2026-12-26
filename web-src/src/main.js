@@ -1,7 +1,8 @@
 import * as native from "./native.js";
 import * as db from "./db.js";
 import { anyModelAvailable } from "./ai.js";
-import { think, extractConstraints } from "./brain.js";
+import { think, classify, extractConstraints } from "./brain.js";
+import { FRAMES, parseFrame } from "./frames.js";
 import { recordVoiceover, recordLines, retimeToVoice } from "./voice.js";
 import { MODE_HINT } from "./scenePrompt.js";
 import { fetchPhotos } from "./media.js";
@@ -97,27 +98,27 @@ function runSplash() {
 
 // --------------------------------------------------------------- welcome ---
 const TERMS = [
-  ["What pixelX is", "A free tool that turns your ideas into short 3D videos and 3D images with AI. It is provided as it is. Results can be wrong or surprising, and quality varies."],
-  ["Fair use", "One person, one account. Do not try to exploit, abuse or overload pixelX. That means no scripts or bots, no attempts to get around credits, limits or bans, no fake or borrowed phone numbers, and no digging into the app to pull out keys or data."],
+  ["What PixelX Motion Lab is", "A free motion graphics and presentation generator that turns your ideas into animated films and images with AI. It is provided as it is. Results can be wrong or surprising, and quality varies."],
+  ["Fair use", "One person, one account. Do not try to exploit, abuse or overload PixelX Motion Lab. That means no scripts or bots, no attempts to get around credits, limits or bans, no fake or borrowed phone numbers, and no digging into the app to pull out keys or data."],
   ["What you may not create", "Sexual content, anything involving harm to minors, hate or harassment, threats, impersonation of real people, scams, malware, or anything illegal or that infringes someone else's rights."],
-  ["Credits and limits", "Daily credits are shared by everyone. A chat message costs 1 credit, an image 8 and a video 20. When the daily credits run out, pixelX pauses until they are added again. The team can pause, restrict or change the app at any time."],
+  ["Credits and limits", "Daily credits are shared by everyone. A chat message costs 1 credit, an image 8 and a video 20. When the daily credits run out, PixelX Motion Lab pauses until they are added again. The team can pause, restrict or change the app at any time."],
   ["Your data", "We keep your mobile number, name, age, a device identifier, the prompts you send and basic usage such as when you are online. We use it to run, protect and improve the app. Your prompts are sent to third-party AI providers to produce results, so never type passwords or private details."],
   ["Your creations", "Videos and images are saved on your phone. You are responsible for how you use them and for checking that they are safe to share."],
   ["Enforcement", "Accounts that break these rules can be banned without warning. A registered number stays on record."],
-  ["Changes", "These terms may be updated. Using pixelX after an update means you accept it."],
+  ["Changes", "These terms may be updated. Using PixelX Motion Lab after an update means you accept it."],
 ];
 function buildWelcome() {
   const el = mount("welcome", "", `
     <div class="w-head">
       <div class="mark">${icon("mark")}</div>
       <p class="w-kicker">Welcome to</p>
-      <h1 class="w-title">pixelX</h1>
-      <p class="w-sub"><b>Free video generating platform.</b><br>High quality 3D videos from a single idea.</p>
+      <h1 class="w-title">PixelX Motion Lab</h1>
+      <p class="w-sub"><b>Motion graphics and presentation generator.</b><br>Designed animated films from a single idea.</p>
     </div>
     <div class="terms"><div class="terms-scroll">
       <h3>Terms of use, in short</h3>
       ${TERMS.map(([t, p]) => `<h4>${t}</h4><p>${p}</p>`).join("")}
-      <p class="fine">By continuing you confirm that you are 13 or older and that you accept these terms. pixelX is made by Dguix Developers.</p>
+      <p class="fine">By continuing you confirm that you are 13 or older and that you accept these terms. PixelX Motion Lab is made by Dguix Developers.</p>
     </div></div>
     <div class="w-foot"><button class="btn primary" id="accept">Accept and continue</button></div>`);
   $("#accept", el).onclick = () => {
@@ -183,11 +184,11 @@ async function submitAuth() {
   try {
     if (!native.permissions().phone) {
       const ok = await waitForPhonePermission();
-      if (!ok) return fail("Allow phone access so pixelX can check the SIM in this phone.", true);
+      if (!ok) return fail("Allow phone access so PixelX Motion Lab can check the SIM in this phone.", true);
     }
     const sim = native.checkSim(digits);
     if (!sim.ok) {
-      return fail(sim.reason === "no_permission" ? "Allow phone access so pixelX can check the SIM in this phone." : "No SIM detected for this number on this device.", sim.reason === "no_permission");
+      return fail(sim.reason === "no_permission" ? "Allow phone access so PixelX Motion Lab can check the SIM in this phone." : "No SIM detected for this number on this device.", sim.reason === "no_permission");
     }
     let existing;
     try { existing = await db.getUser(id); } catch (e) { return fail("Could not reach the server. Check your internet and try again."); }
@@ -201,7 +202,8 @@ async function submitAuth() {
 }
 
 // ------------------------------------------------------------------ logs ---
-const LOG_LINES = ["Checking", "Fetching", "Preparing", "Rooting sim", "Saving", "Creating profile"];
+const LOG_LINES = ["Checking", "Fetching", "Preparing", "Rooting sim", "Saving", "Creating profile"]; // registration
+const SIGNIN_LINES = ["Checking", "Accessing", "Processing", "Allocating", "Saving", "Showing profile"];
 function buildLogs() {
   mount("logs", "logs", `<h2 id="logTitle">Signing you in</h2><div id="logList"></div><div class="bar"><i id="logBar"></i></div>`);
 }
@@ -210,7 +212,7 @@ async function runLogs(ctx) {
   list.innerHTML = "";
   $("#logBar").style.width = "0";
   $("#logTitle").textContent = ctx.tab === "register" ? "Setting things up" : "Signing you in";
-  const rows = LOG_LINES.map((l) => {
+  const rows = (ctx.tab === "register" ? LOG_LINES : SIGNIN_LINES).map((l) => {
     const row = h("div", { class: "log" }, h("span", { class: "g" }), h("span", {}, l + (l.endsWith("profile") ? "" : "")));
     list.append(row);
     return row;
@@ -247,7 +249,7 @@ async function runLogs(ctx) {
 function buildProfile() {
   const el = mount("profile", "auth", `
     <h2>Tell us about you</h2>
-    <p class="lead">This is how you will appear in pixelX.</p>
+    <p class="lead">This is how you will appear in PixelX Motion Lab.</p>
     <p class="label">Name</p>
     <input class="field" id="pName" type="text" maxlength="30" autocomplete="given-name" placeholder="Your name">
     <p class="label" style="margin-top:16px">Age</p>
@@ -264,7 +266,7 @@ async function saveProfile() {
   const age = parseInt($("#pAge").value, 10);
   if (name.length < 2) return profileError("Enter your name.");
   if (!(age >= 5 && age <= 99)) return profileError("Enter a valid age.");
-  if (age < 13) return profileError("You must be 13 or older to use pixelX.");
+  if (age < 13) return profileError("You must be 13 or older to use PixelX Motion Lab.");
   profileBusy = true;
   const btn = $("#pGo");
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
@@ -286,11 +288,11 @@ async function saveProfile() {
 const PERMS = [
   { k: "notifications", ic: "bell", t: "Notifications", d: "Shows progress while a video is being made." },
   { k: "phone", ic: "sim", t: "Phone and SIM", d: "Checks that your number belongs to this phone." },
-  { k: "battery", ic: "battery", t: "Background and battery", d: "Lets pixelX keep working when you switch apps." },
+  { k: "battery", ic: "battery", t: "Background and battery", d: "Lets PixelX Motion Lab keep working when you switch apps." },
 ];
 function buildPerms() {
   const el = mount("perms", "perms", `
-    <div class="top"><h2>Allow what pixelX needs</h2><p class="lead">Tap each one. Settings open automatically and you come back here.</p></div>
+    <div class="top"><h2>Allow what PixelX Motion Lab needs</h2><p class="lead">Tap each one. Settings open automatically and you come back here.</p></div>
     <div class="perm-list" id="permList"></div>
     <div class="foot"><button class="btn primary" id="permGo" disabled>Continue</button></div>`);
   const list = $("#permList", el);
@@ -555,7 +557,7 @@ function renderSettings() {
   body.append(
     h("div", { class: "set-profile" },
       h("div", { class: "avatar big" }, (name[0] || "?").toUpperCase()),
-      h("div", {}, h("b", {}, name), h("small", {}, "pixelX account"))),
+      h("div", {}, h("b", {}, name), h("small", {}, "PixelX Motion Lab account"))),
 
     h("div", { class: "set-sec" }, "Usage"),
     h("div", { class: "set-credits" },
@@ -578,7 +580,7 @@ function renderSettings() {
     h("div", { class: "set-group" },
       setRow("camera", "Contact admin", "@_sharan.in on Instagram", () => native.openLink(ADMIN_INSTAGRAM), { right: "open" })),
 
-    h("div", { class: "set-foot" }, "pixelX"));
+    h("div", { class: "set-foot" }, "PixelX Motion Lab \u00B7 v" + APP_VERSION));
   settingsEl.append(body);
   body.scrollTop = keep;
 }
@@ -659,7 +661,7 @@ function buildHome() {
   const el = mount("home", "", `
     <div class="hbar">
       <button class="ibtn" id="btnMenu" aria-label="Menu">${icon("menu")}</button>
-      <div class="ttl" id="hTitle">pixelX</div>
+      <div class="ttl" id="hTitle">PixelX Motion Lab</div>
       <button class="ibtn" id="btnNew" aria-label="New chat">${icon("plus")}</button>
     </div>
     <div class="msgs" id="msgs"></div>
@@ -787,7 +789,7 @@ function renderChat(forceBottom) {
   const working = S.work && S.work.chatId === S.chatId;
   if (S.work) S.work.el.remove();
   box.innerHTML = "";
-  $("#hTitle").textContent = chat ? chat.title : "pixelX";
+  $("#hTitle").textContent = chat ? chat.title : "PixelX Motion Lab";
   if ((!chat || !chat.messages || !chat.messages.length) && !working) {
     const name = S.user ? S.user.name : "";
     const empty = h("div", { class: "empty" },
@@ -824,7 +826,7 @@ let drawerEl, scrimEl, sheetEl, sheetState = { view: "list", project: null };
 function buildDrawer() {
   scrimEl = h("div", { class: "scrim" });
   drawerEl = h("aside", { class: "drawer", html: `
-    <div class="dr-head">pixelX</div>
+    <div class="dr-head">PixelX Motion Lab</div>
     <div class="dr-nav">
       <button class="dr-item" id="drNew">${icon("plus")}New chat</button>
       <button class="dr-item" id="drProj">${icon("folder")}Projects</button>
@@ -934,12 +936,32 @@ function ambientLayers() {
   return box;
 }
 
+// ask which picture shape to make, inside the generating card; resolves with e.g. "16:9" (or null if the card went away)
+function askFrame(kind) {
+  return new Promise((resolve) => {
+    if (!S.work) return resolve(null);
+    showAmbient();
+    const row = h("div", { class: "fr-row" });
+    const box = h("div", { class: "frames" },
+      h("div", { class: "fr-t" }, kind === "image" ? "Select image size" : kind === "video" ? "Select video size" : "Select size"), row);
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; clearInterval(watch); box.remove(); resolve(v); };
+    FRAMES.forEach((f) => {
+      const [fw, fh] = parseFrame(f), k = 72 / Math.max(fw, fh);
+      row.append(h("button", { class: "fr", style: `width:${Math.max(40, Math.round(fw * k))}px;height:${Math.round(fh * k)}px`, onclick: () => finish(f) }, f));
+    });
+    S.work.el.querySelector(".wb").insertBefore(box, S.work.el.querySelector(".note"));
+    const watch = setInterval(() => { if (!S.work || !box.isConnected) finish(null); }, 600);
+    stick();
+  });
+}
+
 function makeWork(chatId) {
   const el = h("div", { class: "work" },
     ambientLayers(),
     h("div", { class: "wb" },
       h("ul", { class: "steps" }, h("li", { class: "now wait" }, h("i"), h("span", {}))),
-      h("div", { class: "note" }, "You can keep using pixelX while this runs.")));
+      h("div", { class: "note" }, "You can keep using PixelX Motion Lab while this runs.")));
   return { chatId, el, cur: "", labels: {} };
 }
 // every status line is written by the AI; each new one is added under the animation and the earlier ones tick off
@@ -997,12 +1019,22 @@ async function send(text, mode) {
   const promptId = await db.addPrompt({ uid: S.user.phone, username: S.user.name, text: text.slice(0, 1000), kind: mode, result: "pending" }).catch(() => null);
   let rendering = false;
   try {
-    const convo = buildHistory(chat, mode, text);
     let provider = "";
+    const usage = (r) => { provider = r.provider || provider; db.trackUsage(r.provider, r.tokens).catch(() => {}); };
+    // every picture or video starts by asking for its shape; the choice is final and the AI plans for it
+    const wantsMedia = mode === "video" || mode === "image";
+    let pre = null, frame = null;
+    if (!wantsMedia) { pre = await classify(S.api, text, usage); if (pre) setWork(pre.label, null); }
+    if (wantsMedia || (pre && pre.kind === "create")) {
+      frame = await askFrame(mode);
+      if (!frame) { S.work = null; return; }
+    }
+    const framed = frame ? text + `\n[Frame: ${frame}]` : text;
+    const convo = buildHistory(chat, mode, framed);
     const out = await think({
-      api: S.api, convo, text, mode, facts: appFacts(),
+      api: S.api, convo, text: framed, mode, pre, facts: appFacts(),
       onStatus: (s, info) => { setWork(s, null); if (info && info.kind === "create") showAmbient(); },
-      onUsage: (r) => { provider = r.provider || provider; db.trackUsage(r.provider, r.tokens).catch(() => {}); },
+      onUsage: usage,
       onError: (e) => db.logEvent(S.user.phone, "AI: " + e.message),
     });
     let media = null, final = null;
@@ -1110,11 +1142,11 @@ async function renderScene(p) {
       });
     } else {
       setWork(stageLabel("Rendering"), null);
-      out = await renderImage({ code: p.code, data: p.data, orientation: p.orientation === "portrait" ? "square" : p.orientation, onCanvas });
+      out = await renderImage({ code: p.code, data: p.data, orientation: p.orientation, onCanvas });
     }
     setWork(stageLabel("Packing"), null);
     native.renderProgress(99, "Saving");
-    const name = `pixelX_${Date.now()}.${isVideo ? "mp4" : "png"}`;
+    const name = `PixelX_MotionLab_${Date.now()}.${isVideo ? "mp4" : "png"}`;
     const saved = await native.saveMedia(name, out.mime, out.blob, true);
     S.mediaUrls[name] = saved.url;
     return { type: isVideo ? "video" : "image", name, gallery: saved.gallery || "", dur: isVideo ? out.duration : 0, w: out.width, h: out.height };

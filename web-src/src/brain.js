@@ -15,6 +15,7 @@ import { skillsFor, SKILLS } from "./skills.js";
 import { STORYBOARD_DOC } from "./kitdoc.js";
 import { normalize } from "./kit.js";
 import { parseScene } from "./scenePrompt.js";
+import { parseFrame, isFrame } from "./frames.js";
 
 const SIZES = { portrait: [720, 1280], landscape: [1280, 720], square: [720, 720] };
 const MAX_SECONDS = 180;
@@ -27,10 +28,10 @@ const APP_GUIDE = `HOW THE APP WORKS (answer questions about the app from this a
 - When the person asks about their credits, limit, username, history or how to do something in the app, answer directly and exactly from LIVE FACTS (intent "chat"). Never guess a number that is not in the facts.`;
 
 function directorSystem(facts = "") {
-  return `You are ${APP_NAME} AI, the assistant inside the ${APP_NAME} app. You chat with people, and you create videos and images by planning them the way a human creative director would. You think carefully, you listen, and you deliver exactly what the person asked for.
+  return `You are ${APP_NAME} AI, the assistant inside ${APP_NAME}, a motion graphics and presentation generator. You chat with people, and you create motion graphics films, presentation films and images by planning them the way a human creative director would. You think carefully, you listen, and you deliver exactly what the person asked for.
 
 WHAT THE APP CAN DO
-- Videos from 4 seconds up to ${MAX_SECONDS} seconds, in portrait, landscape or square, with music and sound effects. Images in portrait, landscape or square.
+- Motion graphics films and presentation films from 4 seconds up to ${MAX_SECONDS} seconds, with music and sound effects, in any of these shapes: 1:1, 9:16, 16:9, 3:4, 4:3, 21:9, 9:21. Images in the same shapes. Before every creation the app asks the person to pick the shape; it arrives as a note like [Frame: 16:9] at the end of the message. Orientation must be exactly that shape, and every layout must be planned for it (a tall frame needs stacked layouts, a wide frame needs side by side).
 - It can add a spoken voice-over in many languages (a natural voice when the AI voice service is available, otherwise the phone's own voice). It can add real pictures of places, animals and objects found on the web under free licences (Creative Commons or public domain, credited on screen) with the "photo" layer. It cannot use video footage, songs from YouTube or other copyrighted music, or pictures of real people. If asked for those, say so honestly in your reply and offer the closest thing you can do.
 - Never mention which AI model or company powers you.
 
@@ -42,6 +43,7 @@ Reply with ONE JSON object and nothing else (no markdown fences, no text around 
   "intent": "chat" | "video" | "image",
   "detail": "none" | "some" | "full",    // how much the person specified: nothing, some details, or a full brief or script
   "instructions": [ { "kind": "length"|"orientation"|"slides"|"text"|"style"|"colour"|"language"|"content"|"audio"|"other", "text": text } ],   // every explicit requirement the person gave, one per item
+  "videoType": "presentation" | "motion" | null,   // video only: which of the two kinds of film this is (see HOW YOU CHOOSE)
   "language": text,        // the language of your reply and of the words on screen
   "status": object | null, // video or image only: short live progress labels for the person's screen, written in their language and specific to THIS job (2 to 6 words each, no full stops): {"plan": ..., "check": ..., "build": ..., "fix": ..., "voice": ..., "render": ..., "audio": ..., "pack": ...}. Example for a video about oceans: {"plan":"Mapping the ocean story","render":"Painting the waves"}. null for plain chat.
   "reply": text,           // chat: your full answer. Video or image: one or two friendly sentences saying what you made. For a presentation add a short numbered list of your slides, one per line.
@@ -63,7 +65,8 @@ DECIDING
 - A scene3d plan must keep every title and word inside the frame, light the subject brightly enough to see, and make the subject large and centred. A dark empty picture is a failure.
 - Videos: if they gave a length, use exactly that length. Otherwise choose what the content needs (a short clip 8 to 15 seconds, a presentation about 8 to 12 seconds per slide).
 - Images: renderStyle "motion2d" with "still": true in the storyboard (one scene of about 6 seconds, everything visible), or "scene3d".
-- Orientation: follow the person. If they said nothing, use landscape for presentations and portrait for short clips and images of people-scale subjects.
+- Orientation: a [Frame: ...] note is the person's choice and is final. Without it, follow what they wrote; if they said nothing, use landscape for presentations and portrait for short motion graphics.
+- videoType: "presentation" when they asked for a presentation, slides or a deck, or the job is to teach, explain, report or pitch; "motion" when they asked for motion graphics, an animated promo, ad, intro or title, or the job is a feeling, brand, product or announcement. If they said neither, choose by what they want.
 - Anything they did not specify is yours to decide, so decide it with taste and confidence.
 
 ${skillsFor("motion2d").join("\n\n")}
@@ -117,7 +120,7 @@ BEFORE YOU WRITE, DECIDE SILENTLY: the hero and its parts, the 3-colour palette 
 
 OUTPUT
 Write one short friendly sentence for the person, then exactly one block and nothing after it:
-<scene type="video" duration="SECONDS" orientation="portrait|landscape|square">
+<scene type="video" duration="SECONDS" orientation="portrait|landscape|square or a ratio such as 21:9 or 3:4">
 ...the function body...
 </scene>
 type is video or image. For an image, the picture is the frame at t = 3 seconds, so everything must be visible and well composed then, and the image must not use sound. No markdown fences around the code. No explanation.
@@ -177,11 +180,15 @@ export function extractConstraints(text) {
     lastEnd = m.index + m[0].length;
   }
   if (found && total >= 3 && total <= 600) c.duration = Math.min(MAX_SECONDS, Math.max(4, total));
-  // orientation
+  // orientation: the shape picked in the app wins over words in the message
+  const fm = /\[Frame:\s*(\d{1,2}\s*:\s*\d{1,2})\s*\]/i.exec(t);
+  const picked = fm ? parseFrame(fm[1].replace(/\s+/g, "")) : null;
+  if (picked) c.orientation = picked[0] + ":" + picked[1];
   const p = /\b(portrait|vertical|9\s*[:x/]\s*16|reels?|tiktok)\b/i.test(t);
   const l = /\b(landscape|horizontal|widescreen|16\s*[:x/]\s*9|youtube video)\b/i.test(t);
   const q = /\b(square|1\s*[:x/]\s*1)\b/i.test(t);
-  if (p && !l && !q) c.orientation = "portrait";
+  if (picked) { /* chosen in the app */ }
+  else if (p && !l && !q) c.orientation = "portrait";
   else if (l && !p && !q) c.orientation = "landscape";
   else if (q && !p && !l) c.orientation = "square";
   // slide count
@@ -233,7 +240,7 @@ export function enforce(sb, text, intent, fixedOrientation, opts = {}) {
   if (!sb || typeof sb !== "object") return { sb, issues: ["The storyboard is missing."], constraints: c };
   sb = JSON.parse(JSON.stringify(sb));
   if (!Array.isArray(sb.scenes)) sb.scenes = [];
-  const orient = c.orientation || (["portrait", "landscape", "square"].includes(sb.orientation) ? sb.orientation : fixedOrientation || "landscape");
+  const orient = c.orientation || (isFrame(sb.orientation) ? sb.orientation : fixedOrientation || "landscape");
   sb.orientation = orient;
   if (intent === "image") { sb.still = true; sb.duration = 6; sb.progress = false; }
   else {
@@ -370,14 +377,17 @@ const kitCode = "return api.kit.play(api, scene, camera, THREE, api.data);";
  * convo: [{role, content}] with the person's newest message last.
  * Returns { kind: "chat", text } or { kind: "media", text, scene, repair(errorMessage) }.
  */
-export async function think({ api, convo, text, mode, facts = "", onStatus = () => {}, onUsage, onError }) {
+/** One quick look at a message: { label, kind: "chat" | "create" } or null. The app uses it to ask for the frame size before a creation starts. */
+export const classify = (api, text, onUsage) => quickLabel(api, text, onUsage);
+
+export async function think({ api, convo, text, mode, facts = "", pre = null, onStatus = () => {}, onUsage, onError }) {
   const base = [{ role: "system", content: directorSystem(facts) }, ...trimHistory(convo)];
   // a tiny parallel call names this exact message ("Reading your script", "Thinking it through", ...)
   let first = true;
   let contractP = null;
   const startContract = () => { if (!contractP) contractP = interpret(api, convo, text, onUsage); };
   if (mode === "video" || mode === "image") startContract();
-  const lab = quickLabel(api, text, onUsage).then((q) => { if (q && q.kind === "create") startContract(); if (q && first) onStatus(q.label, { kind: q.kind }); return q; });
+  const lab = (pre ? Promise.resolve(pre) : quickLabel(api, text, onUsage)).then((q) => { if (q && q.kind === "create") startContract(); if (q && first) onStatus(q.label, { kind: q.kind }); return q; });
   let { json: plan, raw } = await callJson(api, base, { onUsage, onError });
   first = false;
   await lab;
@@ -447,7 +457,7 @@ export async function think({ api, convo, text, mode, facts = "", onStatus = () 
 
 async function build3d({ api, base, plan, text, intent, reply, labels, L, onStatus, onUsage, onError, contract, problems = [], narration = [] }) {
   const c = extractConstraints(text);
-  const orientation = c.orientation || (["portrait", "landscape", "square"].includes(plan.orientation) ? plan.orientation : "landscape");
+  const orientation = c.orientation || (isFrame(plan.orientation) ? plan.orientation : "landscape");
   const len = intent === "image" ? "an image" : `a video of ${c.duration || "the length given in the brief"} seconds`;
   const brief = `THE PERSON'S REQUEST (follow it exactly):\n${text}\n\nDIRECTOR'S PLAN:\n${String(plan.sceneBrief || plan.analysis || "").slice(0, 5000)}\n\n${narration.length ? "\n\nVOICE-OVER (recorded separately and played at these times, so the picture must match what is being said at each moment; do not draw these words as captions unless the brief says so):\n" + narration.map((n) => `${n.at}s: ${n.text}`).join("\n") : ""}${problems.length ? "\n\nA REVIEWER FOUND THESE PROBLEMS IN THE PLAN. FIX THEM IN THE SCENE:\n- " + problems.join("\n- ") : ""}${contract && Array.isArray(contract.mustShow) && contract.mustShow.length ? "\n\nWords that must appear on screen exactly as written:\n- " + contract.mustShow.join("\n- ") : ""}\n\nMake ${len}, ${orientation}. ${(plan.instructions || []).length ? "Hard requirements from the person:\n- " + plan.instructions.map((i) => (i && i.text) || "").filter(Boolean).join("\n- ") : ""}`;
   let messages = [{ role: "system", content: builderSystem() }, { role: "user", content: brief }];

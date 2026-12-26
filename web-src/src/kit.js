@@ -136,7 +136,7 @@ export function normalize(raw, W, H, duration) {
       narration: str(s.narration, 480),
     };
   });
-  if (!scenes.length) scenes.push({ start: 0, transition: "cut", bg: { kind: "gradient" }, backdrop: [], anchor: "center", align: "center", width: "auto", layers: [{ type: "title", text: str(sb.title, 80) || "pixelX", sub: "", size: "l", delay: 0.2, anim: "rise", color: "" }], custom: "" });
+  if (!scenes.length) scenes.push({ start: 0, transition: "cut", bg: { kind: "gradient" }, backdrop: [], anchor: "center", align: "center", width: "auto", layers: [{ type: "title", text: str(sb.title, 80) || "PixelX Motion Lab", sub: "", size: "l", delay: 0.2, anim: "rise", color: "" }], custom: "" });
   scenes.sort((a, b) => a.start - b.start);
   const dur = num(duration, num(sb.duration, 10, 4, 600), 3, 600);
   // contiguous scenes that fill the whole video

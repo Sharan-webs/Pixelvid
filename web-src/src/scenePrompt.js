@@ -1,4 +1,5 @@
 import { APP_NAME } from "./config.js";
+import { isFrame } from "./frames.js";
 
 // Appended to the person's message when they pick a mode in the app.
 export const MODE_HINT = {
@@ -35,7 +36,7 @@ export function parseScene(reply) {
     code,
     type: get("type", "video") === "image" ? "image" : "video",
     duration: Math.min(180, Math.max(4, parseFloat(get("duration", "10")) || 10)),
-    orientation: ["portrait", "landscape", "square"].includes(get("orientation", "portrait")) ? get("orientation", "portrait") : "portrait",
+    orientation: isFrame(get("orientation", "")) ? get("orientation", "") : "portrait",
     truncated,
   };
 }

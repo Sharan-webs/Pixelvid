@@ -2,9 +2,9 @@ import * as native from "./native.js";
 import * as db from "./db.js";
 import { anyModelAvailable } from "./ai.js";
 import { think, extractConstraints } from "./brain.js";
-import { recordVoiceover, retimeToVoice } from "./voice.js";
+import { recordVoiceover, recordLines, retimeToVoice } from "./voice.js";
 import { MODE_HINT } from "./scenePrompt.js";
-import { renderImage, renderVideo, videoSupported } from "./engine.js";
+import { renderImage, renderVideo, videoSupported, inspectScene3d } from "./engine.js";
 import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS } from "./config.js";
 import { icon } from "./icons.js";
 import { startTerrain } from "./bg.js";
@@ -987,6 +987,16 @@ async function send(text, mode) {
     if (out.kind === "chat") final = { text: out.text };
     else {
       let scene = out.scene;
+      // 3D scenes: look at a few small frames first and fix black pictures, cut-off titles and dead scenes before the real render
+      if (!scene.data && scene.code) {
+        for (let i = 0; i < 2; i++) {
+          const issues = await inspectScene3d({ code: scene.code, orientation: scene.orientation, duration: scene.duration || 10 });
+          if (!issues.length) break;
+          db.logEvent(S.user.phone, "Check3D: " + issues.join(" | "), "check");
+          setWork((out.labels && out.labels.fix) || "Fixing", null);
+          try { scene = await out.repair("A look at the finished picture found these problems: " + issues.join(" ")); } catch (e) { break; }
+        }
+      }
       // spoken narration, recorded before rendering (Gemini voice first, the phone's own voice as backup)
       let voice = [];
       if (scene.type === "video" && scene.data && scene.data.voice && scene.data.voice.enabled) {
@@ -1001,6 +1011,15 @@ async function send(text, mode) {
           if (fitted.changed) scene = { ...scene, data: fitted.board, duration: fitted.board.duration };
           if (voice.engines && voice.engines.phone && !voice.engines.gemini) toast("Used your phone's voice. The AI voice was not available right now.");
         }
+      }
+      // voice-over for a 3D scene: lines with their own start times
+      if (scene.type === "video" && !scene.data && out.narration && out.narration.length) {
+        setWork((out.labels && out.labels.voice) || "Recording the voice", null);
+        try {
+          voice = await recordLines(S.api, out.narration, out.voice, { onStatus: (s) => setWork(s, null), onError: (e) => db.logEvent(S.user.phone, "Voice: " + e.message), onLog: (t) => db.logEvent(S.user.phone, t, "voice") });
+        } catch (e) { voice = []; }
+        if (!voice.length) toast("Voice-over was not available, so this video has music only");
+        else if (!extractConstraints(text).duration && voice.end + 1.2 > (scene.duration || 10)) scene = { ...scene, duration: Math.min(180, Math.ceil(voice.end + 1.2)) };
       }
       scene = { ...scene, voice };
       if (scene.type === "video" && !videoSupported()) scene = { ...scene, type: "image", data: scene.data ? { ...scene.data, still: true } : null };

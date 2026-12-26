@@ -400,7 +400,9 @@ function makeStage(W, H, duration, withAudio, data, voice) {
       tex.anisotropy = 4;
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
       const k = size / fs;
-      return new THREE.Mesh(new THREE.PlaneGeometry(c.width * k, c.height * k), mat);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(c.width * k, c.height * k), mat);
+      mesh.userData.isText = String(str).replace(/\s+/g, " ").slice(0, 40);
+      return mesh;
     },
     canvas(w, h, fn) {
       const c = document.createElement("canvas");
@@ -603,7 +605,7 @@ function makeStage(W, H, duration, withAudio, data, voice) {
     } catch (e) { /* ignore */ }
   }
 
-  return { canvas, audio, run, step, dispose };
+  return { canvas, audio, run, step, dispose, scene, camera };
 }
 
 async function loadFont() {
@@ -696,6 +698,8 @@ export async function renderVideo({ code, data, voice, duration = 10, orientatio
     if (onCanvas) onCanvas(stage.canvas);
     report(0.02, "Building scene");
     const update = stage.run(code);
+    // narration recorded for a 3D scene carries its own start time
+    (voice || []).forEach((tr) => { if (tr && tr.at != null && tr.samples) stage.audio.voice(tr.samples, tr.sampleRate, tr.at, tr.maxDur || 30); });
     if (!stage.audio.used) stage.audio.music("cinematic", 0.35);
 
     const vc = await pickVideoCodec(W, H);
@@ -746,5 +750,89 @@ export async function renderVideo({ code, data, voice, duration = 10, orientatio
     return { blob, mime: "video/mp4", width: W, height: H, duration, videoCodec: vc.codec, audioCodec: ac ? ac.codec : "none" };
   } finally {
     stage.dispose();
+  }
+}
+
+
+// ------------------------------------------------------------- inspection ---
+
+/**
+ * Looks at a 3D scene the way a person would, before the real render: renders a few small frames and checks that the
+ * picture is not black, not blown out, actually moves, and that every title stays inside the frame and is big enough
+ * to read. Returns a list of plain-language problems (empty = looks fine). It never throws and never blocks a render.
+ */
+export async function inspectScene3d({ code, data, orientation = "landscape", duration = 10 }) {
+  let stage = null;
+  try {
+    await loadFont();
+    const [W0, H0] = VIDEO_SIZES[orientation] || VIDEO_SIZES.landscape;
+    const W = Math.round(W0 / 4), H = Math.round(H0 / 4);
+    duration = Math.min(180, Math.max(4, duration));
+    stage = makeStage(W, H, duration, false, data);
+    const update = stage.run(code);
+    const probe = document.createElement("canvas");
+    probe.width = W; probe.height = H;
+    const pc = probe.getContext("2d", { willReadFrequently: true });
+    const issues = [];
+    const grids = [];
+    const dark = [], blown = [], cut = new Map(), small = new Map();
+    const fractions = [0.08, 0.3, 0.5, 0.7, 0.92];
+    const V = new THREE.Vector3(), box = new THREE.Box3();
+    for (const f of fractions) {
+      const t = f * duration;
+      stage.step(update, t, 1 / FPS);
+      pc.drawImage(stage.canvas, 0, 0, W, H);
+      const px = pc.getImageData(0, 0, W, H).data;
+      let sum = 0, nDark = 0, nBright = 0;
+      const gx = 8, gy = 6, grid = new Float32Array(gx * gy), cnt = new Float32Array(gx * gy);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+        sum += l;
+        if (l < 14) nDark++;
+        if (l > 240) nBright++;
+        const k = Math.min(gy - 1, ((y / H) * gy) | 0) * gx + Math.min(gx - 1, ((x / W) * gx) | 0);
+        grid[k] += l; cnt[k]++;
+      }
+      for (let k = 0; k < grid.length; k++) grid[k] /= cnt[k] || 1;
+      grids.push(grid);
+      const n = W * H;
+      if (nDark / n > 0.93) dark.push(t);
+      if (sum / n > 205 || nBright / n > 0.6) blown.push(t);
+      stage.camera.updateMatrixWorld(true);
+      stage.scene.traverse((o) => {
+        const label = o.userData && o.userData.isText;
+        if (!label || !o.material || !o.visible) return;
+        let vis = true;
+        for (let p = o.parent; p; p = p.parent) if (p.visible === false) vis = false;
+        if (!vis || o.material.opacity < 0.5) return;
+        box.setFromObject(o);
+        if (box.isEmpty()) return;
+        let minX = 9, maxX = -9, minY = 9, maxY = -9, behind = false;
+        for (let c = 0; c < 8; c++) {
+          V.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z).project(stage.camera);
+          if (V.z > 1) behind = true;
+          minX = Math.min(minX, V.x); maxX = Math.max(maxX, V.x); minY = Math.min(minY, V.y); maxY = Math.max(maxY, V.y);
+        }
+        if (behind) return;
+        const inView = maxX > -1 && minX < 1 && maxY > -1 && minY < 1;
+        if (!inView) return;
+        if (minX < -1.02 || maxX > 1.02 || minY < -1.02 || maxY > 1.02) { if (!cut.has(label)) cut.set(label, t); }
+        else if (maxY - minY < 0.07 && o.material.opacity > 0.9) { if (!small.has(label)) small.set(label, t); }
+      });
+    }
+    if (dark.length >= 2) issues.push(`The picture is almost completely black at ${dark.slice(0, 3).map((t) => t.toFixed(0) + "s").join(", ")}. Light the subject clearly (api.rig plus a brighter background or emissive parts), make it large and centred in the camera view, and check the camera is pointing at it.`);
+    if (blown.length >= 2) issues.push(`The picture is washed out white at ${blown.slice(0, 3).map((t) => t.toFixed(0) + "s").join(", ")}. Lower the light intensity or the bloom strength and raise the bloom threshold.`);
+    for (const [label, t] of cut) { if (issues.length < 6) issues.push(`The text "${label}" is cut off by the edge of the frame at ${t.toFixed(0)}s. Make it smaller, move it toward the centre, or pull the camera back so the whole text stays inside the view.`); }
+    for (const [label, t] of small) { if (issues.length < 6) issues.push(`The text "${label}" is too small to read on a phone at ${t.toFixed(0)}s. Make it bigger.`); }
+    let motion = 0;
+    for (let i = 1; i < grids.length; i++) for (let k = 0; k < grids[i].length; k++) motion = Math.max(motion, Math.abs(grids[i][k] - grids[0][k]));
+    if (motion < 3 && duration > 5 && issues.length < 6) issues.push("The picture barely changes over the whole video. Add a slow camera move (api.dolly or api.orbit) and animate the subject so something is always moving.");
+    return issues;
+  } catch (e) {
+    const m = String((e && e.message) || "");
+    return /^(Scene error|Error while building|Syntax error|The scene)/.test(m) ? [m] : [];
+  } finally {
+    if (stage) stage.dispose();
   }
 }

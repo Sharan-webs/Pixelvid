@@ -47,7 +47,9 @@ Reply with ONE JSON object and nothing else (no markdown fences, no text around 
   "reply": text,           // chat: your full answer. Video or image: one or two friendly sentences saying what you made. For a presentation add a short numbered list of your slides, one per line.
   "renderStyle": "motion2d" | "scene3d" | null,
   "storyboard": object | null,     // required when renderStyle is motion2d
-  "sceneBrief": text | null        // required when renderStyle is scene3d: a precise brief for the 3D programmer: objects, colours, lights, camera moves, timing, any text, mood, length and orientation
+  "sceneBrief": text | null,       // required when renderStyle is scene3d: a precise brief for the 3D programmer: objects, colours, lights, camera moves, timing, any text, mood, length and orientation
+  "narration": [ { "at": seconds, "text": text } ] | null,   // scene3d only, when a voice-over is wanted: the spoken lines and when each starts. Words / 2.4 must be less than the gap to the next line. Only words for the viewer, never instructions.
+  "voice": { "voice": "female" | "male", "lang": text } | null   // scene3d only, with narration
 }
 
 READ EVERYTHING FIRST
@@ -56,8 +58,9 @@ Before you decide anything, read every skill and reference below in full. Apply 
 DECIDING
 - Decide the intent from the meaning of the message, not from keywords. If the message ends with a bracketed note that the person chose Video or Image mode, intent must match it.
 - Plain conversation, questions, advice, writing, code or help: intent "chat". Answer well and in full there; keep it short only when the question is simple.
-- Presentations, explainers, lessons, reports, adverts, statistics, quotes, lyrics, step-by-step content, infographics: renderStyle "motion2d".
-- When the person asks for a 3D look, a 3D object, a world, space, a product spin, abstract art or anything that is a scene rather than information: renderStyle "scene3d". If they say 3D, use scene3d.
+- Presentations, explainers, lessons, reports, adverts, statistics, quotes, lyrics, step-by-step content, infographics, news, "causes and effects" topics: renderStyle "motion2d". It has real charts, illustrations, text layout and narration, which a 3D scene cannot match for information.
+- renderStyle "scene3d" only when the person says 3D, or asks for an object, a world, space, a product spin or abstract art that is a scene rather than information. If they say 3D, use scene3d and still deliver everything they asked for: every requested word on screen, the requested structure and order, and the voice-over (put it in "narration" and "voice").
+- A scene3d plan must keep every title and word inside the frame, light the subject brightly enough to see, and make the subject large and centred. A dark empty picture is a failure.
 - Videos: if they gave a length, use exactly that length. Otherwise choose what the content needs (a short clip 8 to 15 seconds, a presentation about 8 to 12 seconds per slide).
 - Images: renderStyle "motion2d" with "still": true in the storyboard (one scene of about 6 seconds, everything visible), or "scene3d".
 - Orientation: follow the person. If they said nothing, use landscape for presentations and portrait for short clips and images of people-scale subjects.
@@ -299,6 +302,53 @@ const cleanLabels = (st) => {
   return out;
 };
 
+const CONTRACT_SYSTEM = `You are the producer who reads a client's message BEFORE anyone starts work. Your only job is to turn what the person asked into a strict, checkable contract, so nothing they said gets lost. Do not plan the video. Do not add your own ideas.
+Reply with ONE JSON object and nothing else:
+{
+  "goal": text,                       // one sentence: what they want to end up with
+  "deliverable": "video" | "image" | "chat",
+  "look": "2d" | "3d" | "unspecified", // 3d only if they asked for 3D or a 3D-type scene
+  "requirements": [ { "quote": text, "rule": text } ],   // EVERY explicit wish, rule, number, order, tone, name, language, length, orientation, voice or sound request. "quote" is their own words; "rule" is how a reviewer can check it
+  "mustShow": [ text ],               // exact words or numbers they want visible on screen, copied exactly
+  "forbidden": [ text ],              // anything they said not to do
+  "voice": "yes" | "no" | "unspecified",
+  "lengthSeconds": number | null,
+  "slides": number | null
+}
+If they gave a full script, treat its order and wording as binding. If they gave almost nothing, keep the lists short; never invent requirements.`;
+
+const REVIEW_SYSTEM = `You are a strict reviewer. You get a CONTRACT (what the person asked for) and a PLAN (what is about to be made). List every way the plan breaks or misses the contract: a missing requirement, wrong length, orientation or slide count, changed or missing exact wording, a forbidden thing included, voice-over missing when wanted or present when refused, narration that contains instructions instead of words for the viewer, the wrong kind of video for the topic, or a plan that looks empty, dark or off-topic.
+Reply with ONE JSON object and nothing else: { "ok": boolean, "problems": [ text ] }. Each problem is one short sentence saying what is wrong and what to do. If everything is satisfied, { "ok": true, "problems": [] }. Do not nitpick style that the person never specified.`;
+
+const lastUserWords = (convo, text) => {
+  const prev = (convo || []).slice(-6, -1).map((m) => `${m.role === "user" ? "PERSON" : "APP"}: ${String(m.content || "").slice(0, 600)}`).join("\n");
+  return (prev ? `EARLIER IN THE CHAT:\n${prev}\n\n` : "") + `NEW MESSAGE FROM THE PERSON:\n${String(text).slice(0, 6000)}`;
+};
+
+/** An independent second reading of the request. Never throws; returns null when it cannot. */
+async function interpret(api, convo, text, onUsage) {
+  try {
+    const r = await complete(api, [{ role: "system", content: CONTRACT_SYSTEM }, { role: "user", content: lastUserWords(convo, text) }], { maxTokens: 1800 });
+    if (onUsage) onUsage(r);
+    const j = parseJson(r.text);
+    return j && typeof j === "object" ? j : null;
+  } catch (e) { return null; }
+}
+
+/** Compares the plan with the contract. Returns a list of problems (empty when fine or when the check could not run). */
+async function review(api, contract, planText, onUsage) {
+  if (!contract) return [];
+  try {
+    const r = await complete(api, [{ role: "system", content: REVIEW_SYSTEM }, { role: "user", content: `CONTRACT:\n${JSON.stringify(contract).slice(0, 4000)}\n\nPLAN:\n${String(planText).slice(0, 9000)}` }], { maxTokens: 900 });
+    if (onUsage) onUsage(r);
+    const j = parseJson(r.text);
+    if (!j || j.ok === true || !Array.isArray(j.problems)) return [];
+    return j.problems.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 6);
+  } catch (e) { return []; }
+}
+
+const cleanNarration = (n) => (Array.isArray(n) ? n : []).map((x) => ({ at: Math.max(0, Number(x && x.at) || 0), text: String((x && x.text) || "").trim().slice(0, 400) })).filter((x) => x.text).slice(0, 16);
+
 const trimHistory = (convo) => convo.map((m) => ({ role: m.role, content: String(m.content).slice(0, 3500) }));
 
 async function callJson(api, messages, { onUsage, onError, maxTokens = 16000 } = {}) {
@@ -324,7 +374,10 @@ export async function think({ api, convo, text, mode, facts = "", onStatus = () 
   const base = [{ role: "system", content: directorSystem(facts) }, ...trimHistory(convo)];
   // a tiny parallel call names this exact message ("Reading your script", "Thinking it through", ...)
   let first = true;
-  const lab = quickLabel(api, text, onUsage).then((q) => { if (q && first) onStatus(q.label, { kind: q.kind }); return q; });
+  let contractP = null;
+  const startContract = () => { if (!contractP) contractP = interpret(api, convo, text, onUsage); };
+  if (mode === "video" || mode === "image") startContract();
+  const lab = quickLabel(api, text, onUsage).then((q) => { if (q && q.kind === "create") startContract(); if (q && first) onStatus(q.label, { kind: q.kind }); return q; });
   let { json: plan, raw } = await callJson(api, base, { onUsage, onError });
   first = false;
   await lab;
@@ -337,16 +390,25 @@ export async function think({ api, convo, text, mode, facts = "", onStatus = () 
   if (intent === "chat") return { kind: "chat", text: String(plan.reply || "").trim() || "How can I help?" };
 
   onStatus(L("plan", "Planning"), { kind: "create" });
+  if (!contractP) startContract();
+  const contract = await contractP;
   let style = plan.renderStyle === "scene3d" ? "scene3d" : "motion2d";
   if (style === "motion2d" && !plan.storyboard && plan.sceneBrief) style = "scene3d";
   const reply = String(plan.reply || "").trim() || (intent === "video" ? "Here is your video." : "Here is your image.");
 
-  if (style === "scene3d") return build3d({ api, base, plan, text, intent, reply, labels, L, onStatus, onUsage, onError });
+  if (style === "scene3d") {
+    onStatus(L("check", "Checking"), { kind: "create" });
+    const narr = cleanNarration(plan.narration);
+    const problems = await review(api, contract, `3D scene.\nBrief: ${plan.sceneBrief || ""}\nOn-screen words and requirements: ${JSON.stringify(plan.instructions || [])}\nNarration: ${JSON.stringify(narr)}\nVoice: ${JSON.stringify(plan.voice || null)}`, onUsage);
+    return build3d({ api, base, plan, text, intent, reply, labels, L, onStatus, onUsage, onError, contract, problems, narration: narr });
+  }
 
   // ---- 2D motion graphics: enforce, repair once, build
   onStatus(L("check", "Checking"), { kind: "create" });
   const quality = plan.detail !== "full";
   let checked = enforce(plan.storyboard, text, intent, plan.storyboard && plan.storyboard.orientation, { quality });
+  const rv = await review(api, contract, JSON.stringify(checked.sb), onUsage);
+  rv.forEach((p) => checked.issues.push("Reviewer: " + p));
   if (checked.issues.length) {
     onStatus(L("fix", "Refining"), { kind: "create" });
     const fixMsg = `Check against the person's instructions found these problems:\n- ${checked.issues.join("\n- ")}\n\nReturn the complete corrected JSON object (same fields as before, with the storyboard fixed). Keep everything that was already right. Nothing else.`;
@@ -383,11 +445,11 @@ export async function think({ api, convo, text, mode, facts = "", onStatus = () 
   };
 }
 
-async function build3d({ api, base, plan, text, intent, reply, labels, L, onStatus, onUsage, onError }) {
+async function build3d({ api, base, plan, text, intent, reply, labels, L, onStatus, onUsage, onError, contract, problems = [], narration = [] }) {
   const c = extractConstraints(text);
   const orientation = c.orientation || (["portrait", "landscape", "square"].includes(plan.orientation) ? plan.orientation : "landscape");
   const len = intent === "image" ? "an image" : `a video of ${c.duration || "the length given in the brief"} seconds`;
-  const brief = `THE PERSON'S REQUEST (follow it exactly):\n${text}\n\nDIRECTOR'S PLAN:\n${String(plan.sceneBrief || plan.analysis || "").slice(0, 5000)}\n\nMake ${len}, ${orientation}. ${(plan.instructions || []).length ? "Hard requirements from the person:\n- " + plan.instructions.map((i) => (i && i.text) || "").filter(Boolean).join("\n- ") : ""}`;
+  const brief = `THE PERSON'S REQUEST (follow it exactly):\n${text}\n\nDIRECTOR'S PLAN:\n${String(plan.sceneBrief || plan.analysis || "").slice(0, 5000)}\n\n${narration.length ? "\n\nVOICE-OVER (recorded separately and played at these times, so the picture must match what is being said at each moment; do not draw these words as captions unless the brief says so):\n" + narration.map((n) => `${n.at}s: ${n.text}`).join("\n") : ""}${problems.length ? "\n\nA REVIEWER FOUND THESE PROBLEMS IN THE PLAN. FIX THEM IN THE SCENE:\n- " + problems.join("\n- ") : ""}${contract && Array.isArray(contract.mustShow) && contract.mustShow.length ? "\n\nWords that must appear on screen exactly as written:\n- " + contract.mustShow.join("\n- ") : ""}\n\nMake ${len}, ${orientation}. ${(plan.instructions || []).length ? "Hard requirements from the person:\n- " + plan.instructions.map((i) => (i && i.text) || "").filter(Boolean).join("\n- ") : ""}`;
   let messages = [{ role: "system", content: builderSystem() }, { role: "user", content: brief }];
   let attempt = 0;
   const run = async (status) => {
@@ -409,10 +471,12 @@ async function build3d({ api, base, plan, text, intent, reply, labels, L, onStat
     kind: "media",
     labels,
     text: reply,
+    narration,
+    voice: plan.voice && typeof plan.voice === "object" ? { voice: plan.voice.voice === "male" ? "male" : "female", lang: String(plan.voice.lang || "en").slice(0, 12) } : { voice: "female", lang: "en" },
     scene: toScene(p),
     async repair(errorMessage) {
       attempt++;
-      if (attempt > 2) throw new Error("I could not finish that scene. Try a simpler idea.");
+      if (attempt > 4) throw new Error("I could not finish that scene. Try a simpler idea.");
       messages = [...messages, { role: "assistant", content: last.slice(0, 7000) }, { role: "user", content: `The scene failed: ${errorMessage}\nFix it and send the complete corrected scene block.` }];
       const out = await run(L("fix", "Fixing"));
       if (!out.p.code) throw new Error("I could not finish that scene. Try a simpler idea.");

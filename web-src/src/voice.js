@@ -157,18 +157,45 @@ export function retimeToVoice(board, tracks, { lock = false } = {}) {
   return { board: next, changed: Math.abs(next.duration - total0) > 0.05 || sizes.some((s, i) => Math.abs(s - base[i]) > 0.25) };
 }
 
-export async function recordVoiceover(api, board, { onStatus = () => {}, onError, onLog = () => {}, deps = {} } = {}) {
-  const d = {
+function makeDeps(deps) {
+  return {
     http: deps.http || nativeBridge.http,
     sleep: deps.sleep || defaultSleep,
     now: deps.now || Date.now,
     nativeTts: deps.nativeTts || ((text, lang, rate) => nativeBridge.ttsSynthesize(text, lang, rate)),
     decode: deps.decode || decodeWavBase64,
   };
+}
+
+export async function recordVoiceover(api, board, { onStatus = () => {}, onError, onLog = () => {}, deps = {} } = {}) {
   const S = normalize(board, 1280, 720, board && board.duration);
   if (!S.voice.enabled) return [];
   const jobs = [];
-  S.scenes.forEach((sc, i) => { const t = spokenText(sc.narration); if (t) jobs.push({ scene: i, text: t }); });
+  S.scenes.forEach((sc, i) => { const t = spokenText(sc.narration); if (t) jobs.push({ scene: i, text: spokenText(sc.narration) }); });
+  return recordJobs(api, jobs, S.voice, { onStatus, onError, onLog, deps });
+}
+
+/**
+ * Narration for a 3D scene: lines = [{ at, text }]. Each clip gets a start time (never before its own "at" and never
+ * on top of the previous clip), and tracks.end says when the last word finishes.
+ */
+export async function recordLines(api, lines, voice, { onStatus = () => {}, onError, onLog = () => {}, deps = {} } = {}) {
+  const jobs = [];
+  (lines || []).forEach((l, i) => { const t = spokenText(l.text); if (t) jobs.push({ scene: i, text: t, at: Math.max(0, Number(l.at) || 0) }); });
+  const tracks = await recordJobs(api, jobs, { voice: "female", lang: "en", ...(voice || {}) }, { onStatus, onError, onLog, deps });
+  let cursor = 0;
+  tracks.forEach((tr) => {
+    const job = jobs.find((j) => j.scene === tr.scene);
+    tr.at = Math.max(job ? job.at : 0, cursor);
+    cursor = tr.at + tr.samples.length / tr.sampleRate + 0.35;
+  });
+  tracks.end = tracks.length ? cursor - 0.35 : 0;
+  return tracks;
+}
+
+async function recordJobs(api, jobs, voiceCfg, { onStatus, onError, onLog, deps }) {
+  const d = makeDeps(deps);
+  const S = { voice: voiceCfg };
   if (!jobs.length) return [];
   const state = { model: 0, limiter: makeLimiter(d.sleep, d.now), note: (m) => { if (onError) onError(new Error(m)); } };
   const engines = { gemini: 0, phone: 0 };

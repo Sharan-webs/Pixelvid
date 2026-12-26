@@ -167,3 +167,38 @@ export async function saveMedia(name, mime, blob, toGallery = true) {
   }
   return JSON.parse(A.finishMedia(name, mime, toGallery));
 }
+
+// ---- mini browser (hidden second web view the AI uses to read pages and download free media) ----
+const mbPending = new Map();
+let mbSeq = 0;
+if (typeof window !== "undefined") {
+  window.__mbDone = (id, b64) => {
+    const p = mbPending.get(id);
+    if (!p) return;
+    mbPending.delete(id);
+    try {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      p(JSON.parse(new TextDecoder().decode(bytes)));
+    } catch (e) { p({ ok: false, error: "parse" }); }
+  };
+  window.__mbBytes = (id, status, mime, b64) => {
+    const p = mbPending.get(id);
+    if (!p) return;
+    mbPending.delete(id);
+    try {
+      p(status >= 200 && status < 300 && b64 ? { ok: true, mime, bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) } : { ok: false, status });
+    } catch (e) { p({ ok: false, error: "parse" }); }
+  };
+}
+const mbCall = (start, ms) => new Promise((resolve) => {
+  const id = "m" + ++mbSeq;
+  mbPending.set(id, resolve);
+  setTimeout(() => { if (mbPending.has(id)) { mbPending.delete(id); resolve({ ok: false, error: "timeout" }); } }, ms);
+  try { start(id); } catch (e) { mbPending.delete(id); resolve({ ok: false, error: "error" }); }
+});
+/** true when this version of the app has the hidden mini browser */
+export const hasMiniBrowser = () => !!(A && A.mbOpen);
+export const mbOpen = (url, ms = 20000) => mbCall((id) => A.mbOpen(id, url), ms);
+export const mbRun = (js, ms = 8000) => mbCall((id) => A.mbRun(id, js), ms);
+export const mbFetch = (url, maxBytes = 8000000, ms = 30000) => mbCall((id) => A.mbFetch(id, url, maxBytes), ms);
+export const mbClose = () => { try { if (A && A.mbClose) A.mbClose(); } catch (e) { /* ignore */ } };

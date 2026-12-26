@@ -311,6 +311,22 @@ class Bridge(private val activity: MainActivity, private val webView: WebView) {
         return JSONObject().put("freedBytes", freed).toString()
     }
 
+    // ------------------------------------------------------------ mini browser (reading pages, downloading free media)
+
+    private val mini = MiniBrowser(activity, webView)
+
+    @JavascriptInterface
+    fun mbOpen(id: String, url: String) = mini.open(id, url)
+
+    @JavascriptInterface
+    fun mbRun(id: String, js: String) = mini.run(id, js)
+
+    @JavascriptInterface
+    fun mbFetch(id: String, url: String, maxBytes: Int) = mini.fetch(id, url, maxBytes.coerceIn(1000, 12_000_000))
+
+    @JavascriptInterface
+    fun mbClose() = mini.close()
+
     // ------------------------------------------------------------ voice-over (the phone's own text to speech)
 
     private var tts: TextToSpeech? = null

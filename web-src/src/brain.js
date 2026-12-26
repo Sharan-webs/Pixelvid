@@ -17,6 +17,7 @@ import { normalize } from "./kit.js";
 import { parseScene } from "./scenePrompt.js";
 import { parseFrame, isFrame } from "./frames.js";
 import { lookUp } from "./web.js";
+import { available as browserOn, browseFor } from "./minibrowser.js";
 
 const SIZES = { portrait: [720, 1280], landscape: [1280, 720], square: [720, 720] };
 const MAX_SECONDS = 180;
@@ -367,9 +368,15 @@ async function research(api, convo, text, onUsage) {
     const r = await complete(api, [{ role: "system", content: RESEARCH_SYSTEM }, { role: "user", content: lastUserWords(convo, text) }], { maxTokens: 300 });
     if (onUsage) onUsage(r);
     const j = parseJson(r.text);
-    if (!j || !j.needed || !Array.isArray(j.queries) || !j.queries.length) return { text: "", label: "" };
-    const found = await lookUp(j.queries.map((x) => String(x)));
-    return { text: found, label: typeof j.label === "string" ? j.label.replace(/[.\s]+$/g, "").trim().slice(0, 40) : "" };
+    // links the person pasted are always read (the mini browser opens them); other lookups only when the AI says they are needed
+    const urls = (String(text || "").match(/https:\/\/[^\s<>"')]+/g) || []).slice(0, 2);
+    const need = !!(j && j.needed && Array.isArray(j.queries) && j.queries.length);
+    if (!need && !urls.length) return { text: "", label: "" };
+    const queries = need ? j.queries.map((x) => String(x)) : [];
+    const [found, pages] = await Promise.all([need ? lookUp(queries) : "", browserOn() ? browseFor(queries, urls) : ""]);
+    const all = [found, pages ? "Pages read in a browser:\n" + pages : ""].filter(Boolean).join("\n");
+    const label = need && typeof j.label === "string" ? j.label.replace(/[.\s]+$/g, "").trim().slice(0, 40) : (urls.length ? "Reading your link" : "");
+    return { text: all, label };
   } catch (e) { return { text: "", label: "" }; }
 }
 
@@ -410,10 +417,10 @@ export async function think({ api, convo, text, mode, facts = "", pre = null, on
   // for a creation, look things up online first and hand the extracts to the director as reference
   const creating = mode === "video" || mode === "image" || (pre && pre.kind === "create");
   if (creating) {
-    const ref = await Promise.race([research(api, convo, text, onUsage), new Promise((res) => setTimeout(() => res({ text: "", label: "" }), 11000))]);
+    const ref = await Promise.race([research(api, convo, text, onUsage), new Promise((res) => setTimeout(() => res({ text: "", label: "" }), browserOn() ? 26000 : 11000))]);
     if (ref.text) {
       onStatus(ref.label || "Looking things up", { kind: "create" });
-      base[0] = { role: "system", content: base[0].content + `\n\nREFERENCE FROM THE WEB (encyclopaedia extracts fetched just now). Use them for accurate facts, names, numbers and ideas. Never copy sentences word for word. The person's own instructions and wording still outrank this.\n${ref.text}` };
+      base[0] = { role: "system", content: base[0].content + `\n\nREFERENCE FROM THE WEB (encyclopaedia extracts and web pages fetched just now). Use them for accurate facts, names, numbers and ideas. Never copy sentences word for word. The person's own instructions and wording still outrank this.\n${ref.text}` };
     }
   }
   let { json: plan, raw } = await callJson(api, base, { onUsage, onError });

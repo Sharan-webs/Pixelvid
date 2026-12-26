@@ -2,6 +2,7 @@
 // Every picture carries its author and licence, which the video shows as a small credit line.
 // Anything that fails (offline, blocked, no result) is skipped quietly and the scene uses its normal illustration instead.
 import { PHOTOS, BEDS } from "./kit.js";
+import { fetchBytes } from "./minibrowser.js";
 
 const API = "https://api.openverse.org/v1/images/";
 const timeout = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
@@ -23,6 +24,14 @@ async function load(item) {
       if (!r.ok) continue;
       const bmp = await createImageBitmap(await r.blob());
       if (bmp.width >= 240 && bmp.height >= 160) return bmp;
+    } catch (e) { /* try the next address */ }
+    // the website blocks pages from reading it: the phone's own downloader (mini browser) is not blocked
+    try {
+      const d = await fetchBytes(url, 6000000);
+      if (d) {
+        const bmp = await createImageBitmap(new Blob([d.bytes], { type: d.mime || "image/jpeg" }));
+        if (bmp.width >= 240 && bmp.height >= 160) return bmp;
+      }
     } catch (e) { /* try the next address */ }
   }
   return null;
@@ -83,9 +92,16 @@ async function searchMusic(query) {
 }
 
 async function decode(url) {
-  const r = await fetch(url, { mode: "cors", signal: timeout(25000) });
-  if (!r.ok) throw new Error("audio " + r.status);
-  const buf = await r.arrayBuffer();
+  let buf;
+  try {
+    const r = await fetch(url, { mode: "cors", signal: timeout(25000) });
+    if (!r.ok) throw new Error("audio " + r.status);
+    buf = await r.arrayBuffer();
+  } catch (e) {
+    const d = await fetchBytes(url, 9000000); // blocked for web pages: use the phone's own downloader
+    if (!d) throw e;
+    buf = d.bytes.buffer.slice(d.bytes.byteOffset, d.bytes.byteOffset + d.bytes.byteLength);
+  }
   if (buf.byteLength > 14 * 1024 * 1024) throw new Error("audio too large");
   const AC = window.AudioContext || window.webkitAudioContext;
   const ctx = new AC();

@@ -4,8 +4,9 @@ import { anyModelAvailable } from "./ai.js";
 import { think, extractConstraints } from "./brain.js";
 import { recordVoiceover, recordLines, retimeToVoice } from "./voice.js";
 import { MODE_HINT } from "./scenePrompt.js";
+import { fetchPhotos } from "./media.js";
 import { renderImage, renderVideo, videoSupported, inspectScene3d } from "./engine.js";
-import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS } from "./config.js";
+import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS, APP_VERSION } from "./config.js";
 import { icon } from "./icons.js";
 import { startTerrain } from "./bg.js";
 import { $, $$, h, fmt, relTime, toast, sleep, uid } from "./ui.js";
@@ -23,7 +24,7 @@ const S = {
   mode: "auto",
   work: null,
   mediaUrls: {},
-  seenUpdate: localStorage.getItem("px_seen_update") || "",
+  notices: [],
   session: null,
 };
 const screens = {};
@@ -97,7 +98,7 @@ function runSplash() {
 // --------------------------------------------------------------- welcome ---
 const TERMS = [
   ["What pixelX is", "A free tool that turns your ideas into short 3D videos and 3D images with AI. It is provided as it is. Results can be wrong or surprising, and quality varies."],
-  ["Fair use", "One person, one account. Do not try to exploit, abuse or overload pixelX. That means no scripts or bots, no attempts to get around credits, limits, bans or the SIM check, no fake or borrowed phone numbers, and no digging into the app to pull out keys or data."],
+  ["Fair use", "One person, one account. Do not try to exploit, abuse or overload pixelX. That means no scripts or bots, no attempts to get around credits, limits or bans, no fake or borrowed phone numbers, and no digging into the app to pull out keys or data."],
   ["What you may not create", "Sexual content, anything involving harm to minors, hate or harassment, threats, impersonation of real people, scams, malware, or anything illegal or that infringes someone else's rights."],
   ["Credits and limits", "Daily credits are shared by everyone. A chat message costs 1 credit, an image 8 and a video 20. When the daily credits run out, pixelX pauses until they are added again. The team can pause, restrict or change the app at any time."],
   ["Your data", "We keep your mobile number, name, age, a device identifier, the prompts you send and basic usage such as when you are online. We use it to run, protect and improve the app. Your prompts are sent to third-party AI providers to produce results, so never type passwords or private details."],
@@ -131,7 +132,7 @@ function buildAuth() {
   const el = mount("auth", "auth", `
     <div class="seg" id="seg"><i></i><button class="on" data-t="signin">Sign in</button><button data-t="register">Register</button></div>
     <h2 id="authTitle">Welcome back</h2>
-    <p class="lead" id="authLead">Enter the mobile number of the SIM in this phone.</p>
+    <p class="lead" id="authLead"></p>
     <p class="label">Mobile number</p>
     <input class="field" id="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="16" placeholder="Your mobile number">
     <div class="err-text" id="authErr"></div>
@@ -237,7 +238,7 @@ async function runLogs(ctx) {
     S.user = ctx.existing;
     localStorage.setItem("px_user", ctx.id);
     localStorage.setItem("px_profile", JSON.stringify({ phone: ctx.id, name: ctx.existing.name }));
-    db.patchUser(ctx.id, { deviceId: native.deviceId(), simVerified: !!ctx.sim.verified, lastLogin: Date.now() }).catch(() => {});
+    db.patchUser(ctx.id, { deviceId: native.deviceId(), simVerified: !!ctx.sim.verified, lastLogin: Date.now(), version: APP_VERSION }).catch(() => {});
     enterApp();
   }
 }
@@ -403,27 +404,50 @@ function evaluate() {
 
 function startListeners() {
   db.onApi((d) => { S.api = d; S.ready.api = true; evaluate(); }, dbErr);
-  db.onApp((d) => { S.appCfg = d; S.ready.app = true; evaluate(); }, dbErr);
+  db.onApp((d) => { S.appCfg = d; S.ready.app = true; handleRefreshSignal(d); evaluate(); }, dbErr);
   db.onCredits((d) => { S.credits = d; S.ready.credits = true; evaluate(); renderSettings(); }, dbErr);
-  db.onLatestUpdate((u) => { if (u) handleUpdate(u); }, dbErr);
+  db.onNotices((list) => { S.notices = list; showNextNotice(); }, dbErr);
 }
 
-// ---------------------------------------------------------- admin updates ---
-let modalOpen = null;
-function handleUpdate(u) {
-  if (!S.user || S.splashDone === false) { S.queuedUpdate = u; return; }
-  if (u.id === S.seenUpdate || (modalOpen && modalOpen === u.id)) return;
-  modalOpen = u.id;
-  const force = !!u.force;
-  openModal({
-    title: force ? "Important update" : "Update",
-    text: u.message || "",
-    dismissible: !force,
-    buttons: force ? [{ label: "Exit app", primary: true, onClick: () => { markSeen(u.id); native.exitApp(); }, keepOpen: true }] : [],
-    onClose: () => { markSeen(u.id); modalOpen = null; },
+// ---------------------------------------------------------- admin messages ---
+// Every message is shown once. The id is remembered on this phone, so a message already seen never comes back.
+// A message the admin deletes while it is open closes at once. "link" messages get an Open link button.
+let modalOpen = null, closeNotice = null;
+const seenIds = () => { try { return new Set(JSON.parse(localStorage.getItem("px_seen_notices") || "[]")); } catch (e) { return new Set(); } };
+function markSeen(id) {
+  const s = seenIds(); s.add(id);
+  try { localStorage.setItem("px_seen_notices", JSON.stringify([...s].slice(-200))); } catch (e) { /* storage full: worst case it shows once more */ }
+}
+function showNextNotice() {
+  if (!S.user || S.splashDone === false) { return; }
+  const list = S.notices || [];
+  if (modalOpen && !list.some((n) => n.id === modalOpen) && closeNotice) closeNotice();
+  if (modalOpen) return;
+  const seen = seenIds();
+  const mine = list
+    .filter((n) => !seen.has(n.id) && (!n.target || n.target === "all" || n.target === S.user.phone) && Date.now() - (n.createdAt || 0) < 7 * 86400000)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
+  if (!mine) return;
+  modalOpen = mine.id;
+  markSeen(mine.id); // counted as seen the moment it appears
+  const link = mine.link && /^https?:\/\//i.test(mine.link) ? mine.link : "";
+  closeNotice = openModal({
+    title: "Message",
+    text: mine.message || "",
+    dismissible: true,
+    buttons: link ? [{ label: "Open link", primary: true, onClick: () => { native.openLink(link); } }] : [],
+    onClose: () => { modalOpen = null; closeNotice = null; setTimeout(showNextNotice, 400); },
   });
 }
-function markSeen(id) { S.seenUpdate = id; localStorage.setItem("px_seen_update", id); }
+// the admin can tell every phone to clear its message memory
+function handleRefreshSignal(cfg) {
+  const at = (cfg && cfg.refreshAt) || 0;
+  const last = Number(localStorage.getItem("px_refresh_at") || 0);
+  if (at && at > last) {
+    try { localStorage.setItem("px_refresh_at", String(at)); localStorage.removeItem("px_seen_notices"); } catch (e) { /* ignore */ }
+    if (modalOpen && closeNotice) closeNotice();
+  }
+}
 
 // ================================================================= modal ===
 let modalWrap;
@@ -684,7 +708,7 @@ function startHome() {
   show("home");
   renderChat(true);
   renderDrawer();
-  if (S.queuedUpdate) { const u = S.queuedUpdate; S.queuedUpdate = null; handleUpdate(u); }
+  showNextNotice();
 }
 
 function startSession() {
@@ -996,6 +1020,13 @@ async function send(text, mode) {
           setWork((out.labels && out.labels.fix) || "Fixing", null);
           try { scene = await out.repair("A look at the finished picture found these problems: " + issues.join(" ")); } catch (e) { break; }
         }
+      }
+      // real pictures the storyboard asked for (free-licence, found on the web); skipped quietly if anything fails
+      if (scene.data) {
+        try {
+          const n = await fetchPhotos(scene.data, { onStatus: (q) => setWork("Finding a picture of " + q.slice(0, 30), null) });
+          if (n) db.logEvent(S.user.phone, "Photos found: " + n, "info");
+        } catch (e) { /* no pictures, the scenes still work */ }
       }
       // spoken narration, recorded before rendering (Gemini voice first, the phone's own voice as backup)
       let voice = [];

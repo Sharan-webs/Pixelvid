@@ -17,3 +17,6 @@ export const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
 export const CREATOR_REPLY = "I was created by Sharan Kumar under Dguix Developers!";
 export const HEARTBEAT_MS = 20000;
 export const APP_NAME = "pixelX";
+
+// shown in the admin website next to every user and in the message list
+export const APP_VERSION = "1.0os";

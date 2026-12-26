@@ -4,7 +4,7 @@ import {
   query, where, orderBy, limit, serverTimestamp, increment, arrayUnion, runTransaction,
   getDocs, writeBatch,
 } from "firebase/firestore";
-import { FIREBASE_CONFIG, HEARTBEAT_MS } from "./config.js";
+import { FIREBASE_CONFIG, HEARTBEAT_MS, APP_VERSION } from "./config.js";
 
 const app = initializeApp(FIREBASE_CONFIG);
 const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
@@ -24,12 +24,10 @@ export const onApi = (cb, err) => watchDoc(["settings", "api"], cb, err);
 export const onApp = (cb, err) => watchDoc(["settings", "app"], cb, err);
 export const onCredits = (cb, err) => watchDoc(["settings", "credits"], cb, err);
 
-export function onLatestUpdate(cb, err) {
-  const q = query(collection(db, "updates"), orderBy("createdAt", "desc"), limit(1));
-  return onSnapshot(q, (s) => {
-    const d = s.docs[0];
-    cb(d ? { id: d.id, ...d.data() } : null);
-  }, (e) => err && err(e));
+// admin messages: the newest 30, live. A message the admin deletes disappears from this list straight away.
+export function onNotices(cb, err) {
+  const q = query(collection(db, "notices"), orderBy("createdAt", "desc"), limit(30));
+  return onSnapshot(q, (s) => cb(s.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => err && err(e));
 }
 
 // ---- users ---------------------------------------------------------------
@@ -54,7 +52,7 @@ export const markOffline = (id) =>
   updateDoc(doc(db, "users", id), { online: false, lastSeen: serverTimestamp() });
 export const heartbeat = (id) =>
   updateDoc(doc(db, "users", id), {
-    online: true, lastSeen: serverTimestamp(), totalSeconds: increment(HEARTBEAT_MS / 1000),
+    online: true, lastSeen: serverTimestamp(), totalSeconds: increment(HEARTBEAT_MS / 1000), version: APP_VERSION,
   });
 
 // ---- chats & projects ----------------------------------------------------
@@ -154,7 +152,7 @@ export function presenceId() {
 }
 export const presencePing = (phone) =>
   setDoc(doc(db, "presence", presenceId()), {
-    online: true, lastSeen: serverTimestamp(), phone: phone || "", loggedIn: !!phone,
+    online: true, lastSeen: serverTimestamp(), phone: phone || "", loggedIn: !!phone, version: APP_VERSION,
   }, { merge: true });
 export const presenceOff = () =>
   setDoc(doc(db, "presence", presenceId()), { online: false, lastSeen: serverTimestamp() }, { merge: true });

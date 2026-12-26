@@ -10,7 +10,9 @@ export const ANIMS = ["rise", "fade", "pop", "slide", "none"];
 export const MOODS = ["cinematic", "calm", "epic", "dark", "happy", "mystery", "none"];
 // Gemini's prebuilt voices, each with its manner. The director may choose one by name.
 export const VOICE_NAMES = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"];
-export const LAYER_TYPES = ["title", "text", "bullets", "stat", "chips", "bars", "columns", "line", "donut", "steps", "compare", "quote", "timeline", "icons", "spacer"];
+export const LAYER_TYPES = ["title", "text", "bullets", "stat", "chips", "bars", "columns", "line", "donut", "steps", "compare", "quote", "timeline", "icons", "photo", "spacer"];
+/** pictures found on the web before rendering: query -> { bmp, credit } */
+export const PHOTOS = new Map();
 export { ICON_NAMES, BG_KINDS, PARTICLE_KINDS, ILLUSTRATION_NAMES };
 
 const BLOCKED = /\b(Android|__native|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|document|window|globalThis|navigator|eval|importScripts|postMessage|__proto__)\b|\.\s*constructor\b|\[\s*['"]constructor|\bFunction\s*\(|\bimport\s*\(|\bsetTimeout\b|\bsetInterval\b|\brequestAnimationFrame\b/;
@@ -88,6 +90,10 @@ function layer(o) {
     case "quote":
       L.text = str(o.text, 260); L.who = str(o.who, 60);
       if (!L.text) return null;
+      break;
+    case "photo":
+      L.query = str(o.query, 80); L.caption = str(o.caption, 100);
+      if (!L.query) return null;
       break;
     case "timeline":
       L.items = pairs(o.items, 6);
@@ -486,6 +492,32 @@ const COMP = {
       draw(o.left, o._L, x, y, rev(tl, 0, 0.6));
       if (o._two) draw(o.right, o._R, x + o._pw + L.u * 4, y, rev(tl, 0.35, 0.6));
       else draw(o.right, o._R, x, y + o._L.h + L.u * 3, rev(tl, 0.35, 0.6));
+    },
+  },
+  photo: {
+    // a free-licence picture found on the web; if none was found the layer takes no space and the scene stays as designed
+    h(ctx, o, w, L) {
+      o._im = PHOTOS.get(o.query) || null;
+      if (!o._im) return 0;
+      o._ph = Math.min(w * 0.6, L.u * 30);
+      return o._ph + L.u * 3.4;
+    },
+    d(ctx, o, x, y, w, tl, L) {
+      const im = o._im;
+      if (!im) return;
+      const k = eo(Math.min(1, tl / 0.8)), hh = o._ph;
+      ctx.save();
+      ctx.globalAlpha *= k;
+      ctx.beginPath(); ctx.roundRect(x, y, w, hh, L.u * 1.6); ctx.clip();
+      const sc = Math.max(w / im.bmp.width, hh / im.bmp.height) * (1 + 0.07 * Math.min(1, tl / 9));
+      const dw = im.bmp.width * sc, dh = im.bmp.height * sc;
+      ctx.drawImage(im.bmp, x + (w - dw) / 2, y + (hh - dh) / 2, dw, dh);
+      ctx.restore();
+      ctx.save();
+      ctx.globalAlpha *= k; ctx.textAlign = "left"; ctx.textBaseline = "top";
+      setFont(ctx, L.u * 1.9, 500); ctx.fillStyle = L.pal.mute;
+      ctx.fillText((o.caption ? o.caption + "  \u2014  " : "") + im.credit.slice(0, 90), x, y + hh + L.u * 0.9, w);
+      ctx.restore();
     },
   },
   quote: {

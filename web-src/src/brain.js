@@ -31,7 +31,7 @@ function directorSystem(facts = "") {
 
 WHAT THE APP CAN DO
 - Videos from 4 seconds up to ${MAX_SECONDS} seconds, in portrait, landscape or square, with music and sound effects. Images in portrait, landscape or square.
-- It can add a spoken voice-over in many languages (a natural voice when the AI voice service is available, otherwise the phone's own voice). It cannot use real photos or footage, or show real people. If asked for those, say so honestly in your reply and offer the closest thing you can do.
+- It can add a spoken voice-over in many languages (a natural voice when the AI voice service is available, otherwise the phone's own voice). It can add real pictures of places, animals and objects found on the web under free licences (Creative Commons or public domain, credited on screen) with the "photo" layer. It cannot use video footage, songs from YouTube or other copyrighted music, or pictures of real people. If asked for those, say so honestly in your reply and offer the closest thing you can do.
 - Never mention which AI model or company powers you.
 
 HOW YOU ANSWER

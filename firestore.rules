@@ -19,8 +19,8 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /logs/{id} {
-      allow read, create: if true;
-      allow update, delete: if false;
+      allow read, create, delete: if true;
+      allow update: if false;
     }
     match /presence/{id} {
       allow read, create, update: if true;
@@ -30,6 +30,9 @@ service cloud.firestore {
       allow read, write: if true;
     }
     match /updates/{id} {
+      allow read, write: if true;
+    }
+    match /notices/{id} {
       allow read, write: if true;
     }
 

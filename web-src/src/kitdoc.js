@@ -48,6 +48,7 @@ LAYERS (every layer may also have: delay seconds after the scene starts, anim: "
 { type: "steps", items: [{title, text?, icon?}] }                          a process as cards, up to 5
 { type: "compare", left: {title, items: [text], tone?: "bad"|"good"|"neutral"}, right: {...} }   two panels, such as before and after or myth and fact
 { type: "quote", text, who? }
+{ type: "photo", query, caption? }   // a real picture found on the web (free-licence only; the author is credited on screen automatically). query is 1 to 4 plain English words naming a THING, PLACE, ANIMAL or OBJECT, for example "wind turbines", "coral reef", "Eiffel Tower". Never a named living person, never a private person, never a logo or brand. Use at most one per scene and at most 5 per video, only when the person asks for real pictures or the topic is a real place, animal, landmark or object that a photo shows better than an illustration. If nothing is found the scene simply goes without it, so the scene must also work without it.
 { type: "timeline", items: [{label, text?}] }                              up to 6 dated or ordered points
 { type: "icons", items: [{icon, label}] }                                  up to 5 round icon badges with captions
 { type: "spacer", h: 0..30 }

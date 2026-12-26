@@ -9,7 +9,7 @@ storyboard = {
   orientation: "landscape" | "portrait" | "square",
   duration: seconds (the total length),
   palette: { bg, bg2, ink, mute, accent, accent2 }  // six #rrggbb colours. ink = main text, mute = softer text, accent and accent2 = highlights
-  music: { mood: "calm"|"cinematic"|"epic"|"dark"|"happy"|"mystery"|"none", volume: 0..1 },
+  music: { mood: "calm"|"cinematic"|"epic"|"dark"|"happy"|"mystery"|"none", volume: 0..1, search?: text },   // search (optional): 1 to 4 plain words such as "calm piano" or "upbeat electronic"; the app then looks for real free-licence music online (Creative Commons, credited in the reply) and uses it instead of the built-in tune. Use it only when the person asks for real music, a genre or an instrument. Never a song title, artist or band.
   progress: true | false,           // thin progress bar at the bottom
   voice: { enabled: true | false, voice: "female"|"male", name?: one of the voice names below, lang: "en" (the language code of the narration, for example en, hi, es, fr, ta), style: text (how it should sound, for example warm and clear) },   // optional spoken narration
   look: { grade: "none"|"warm"|"cool"|"noir"|"film", grain: 0..1 },   // optional film look for cinematic work: colour grade and film grain

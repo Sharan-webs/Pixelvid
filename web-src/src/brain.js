@@ -16,6 +16,7 @@ import { STORYBOARD_DOC } from "./kitdoc.js";
 import { normalize } from "./kit.js";
 import { parseScene } from "./scenePrompt.js";
 import { parseFrame, isFrame } from "./frames.js";
+import { lookUp } from "./web.js";
 
 const SIZES = { portrait: [720, 1280], landscape: [1280, 720], square: [720, 720] };
 const MAX_SECONDS = 180;
@@ -32,7 +33,7 @@ function directorSystem(facts = "") {
 
 WHAT THE APP CAN DO
 - Motion graphics films and presentation films from 4 seconds up to ${MAX_SECONDS} seconds, with music and sound effects, in any of these shapes: 1:1, 9:16, 16:9, 3:4, 4:3, 21:9, 9:21. Images in the same shapes. Before every creation the app asks the person to pick the shape; it arrives as a note like [Frame: 16:9] at the end of the message. Orientation must be exactly that shape, and every layout must be planned for it (a tall frame needs stacked layouts, a wide frame needs side by side).
-- It can add a spoken voice-over in many languages (a natural voice when the AI voice service is available, otherwise the phone's own voice). It can add real pictures of places, animals and objects found on the web under free licences (Creative Commons or public domain, credited on screen) with the "photo" layer. It cannot use video footage, songs from YouTube or other copyrighted music, or pictures of real people. If asked for those, say so honestly in your reply and offer the closest thing you can do.
+- It can add a spoken voice-over in many languages (a natural voice when the AI voice service is available, otherwise the phone's own voice). It can add real pictures of places, animals and objects found on the web under free licences (Creative Commons or public domain, credited on screen) with the "photo" layer. It can use real free-licence music found online (Creative Commons, credited in the reply) through music.search in the storyboard, and the app looks things up on the web for facts before planning. It cannot use video footage, songs from YouTube or other copyrighted music, or pictures of real people. If asked for those, say so honestly in your reply and offer the closest thing you can do.
 - Never mention which AI model or company powers you.
 
 HOW YOU ANSWER
@@ -354,6 +355,24 @@ async function review(api, contract, planText, onUsage) {
   } catch (e) { return []; }
 }
 
+const RESEARCH_SYSTEM = `You prepare a creative director for a job by deciding what to look up online before planning. You may search an encyclopaedia for facts, names, dates, numbers, places and background.
+Reply with ONE JSON object and nothing else: { "needed": boolean, "queries": [ text ], "label": text }
+- needed: true only when the film is about something real that needs accurate facts (a topic, a place, a person-free subject, a product category, a process, statistics, history, science). false for pure design work, abstract motion, greetings, or when the person gave all the content themselves.
+- queries: 1 to 3 short plain search phrases in English (2 to 5 words each).
+- label: 2 to 5 words in the person's language saying what you are looking up, for example "Looking up ocean facts". No full stop.`;
+
+/** Decides whether to look something up, and looks it up. Returns { text, label } (text may be empty). Never throws. */
+async function research(api, convo, text, onUsage) {
+  try {
+    const r = await complete(api, [{ role: "system", content: RESEARCH_SYSTEM }, { role: "user", content: lastUserWords(convo, text) }], { maxTokens: 300 });
+    if (onUsage) onUsage(r);
+    const j = parseJson(r.text);
+    if (!j || !j.needed || !Array.isArray(j.queries) || !j.queries.length) return { text: "", label: "" };
+    const found = await lookUp(j.queries.map((x) => String(x)));
+    return { text: found, label: typeof j.label === "string" ? j.label.replace(/[.\s]+$/g, "").trim().slice(0, 40) : "" };
+  } catch (e) { return { text: "", label: "" }; }
+}
+
 const cleanNarration = (n) => (Array.isArray(n) ? n : []).map((x) => ({ at: Math.max(0, Number(x && x.at) || 0), text: String((x && x.text) || "").trim().slice(0, 400) })).filter((x) => x.text).slice(0, 16);
 
 const trimHistory = (convo) => convo.map((m) => ({ role: m.role, content: String(m.content).slice(0, 3500) }));
@@ -388,6 +407,15 @@ export async function think({ api, convo, text, mode, facts = "", pre = null, on
   const startContract = () => { if (!contractP) contractP = interpret(api, convo, text, onUsage); };
   if (mode === "video" || mode === "image") startContract();
   const lab = (pre ? Promise.resolve(pre) : quickLabel(api, text, onUsage)).then((q) => { if (q && q.kind === "create") startContract(); if (q && first) onStatus(q.label, { kind: q.kind }); return q; });
+  // for a creation, look things up online first and hand the extracts to the director as reference
+  const creating = mode === "video" || mode === "image" || (pre && pre.kind === "create");
+  if (creating) {
+    const ref = await Promise.race([research(api, convo, text, onUsage), new Promise((res) => setTimeout(() => res({ text: "", label: "" }), 11000))]);
+    if (ref.text) {
+      onStatus(ref.label || "Looking things up", { kind: "create" });
+      base[0] = { role: "system", content: base[0].content + `\n\nREFERENCE FROM THE WEB (encyclopaedia extracts fetched just now). Use them for accurate facts, names, numbers and ideas. Never copy sentences word for word. The person's own instructions and wording still outrank this.\n${ref.text}` };
+    }
+  }
   let { json: plan, raw } = await callJson(api, base, { onUsage, onError });
   first = false;
   await lab;

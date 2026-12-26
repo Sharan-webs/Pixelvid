@@ -243,6 +243,22 @@ class AudioKit {
   }
 
   // ---- voice-over: a recorded narration placed on the timeline; the music dips while it speaks
+  /** a recorded music track under everything (looped or trimmed to the video, faded in and out); the voice-over ducks it like the built-in music */
+  bed(samples, sampleRate, vol = 0.5) {
+    if (!samples || !samples.length || !(sampleRate > 3000)) return;
+    const buf = this.ctx.createBuffer(1, samples.length, sampleRate);
+    buf.copyToChannel(samples, 0);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf; src.loop = true;
+    const g = this.ctx.createGain(), d = this.duration;
+    g.gain.setValueAtTime(0, 0);
+    g.gain.linearRampToValueAtTime(Math.max(0, Math.min(1, vol)) * 0.7, Math.min(1.2, d / 4));
+    g.gain.setValueAtTime(Math.max(0, Math.min(1, vol)) * 0.7, Math.max(0, d - 1.5));
+    g.gain.linearRampToValueAtTime(0, d);
+    src.connect(g); g.connect(this.master);
+    src.start(0); src.stop(d + 0.05);
+    this.used = true;
+  }
   voice(samples, sampleRate, start = 0, maxDur = 30) {
     start = Math.max(0, +start || 0);
     if (!samples || !samples.length || !(sampleRate > 3000) || start >= this.duration - 0.2) return;
@@ -545,6 +561,7 @@ function makeStage(W, H, duration, withAudio, data, voice) {
       camera.lookAt(look[0], look[1], look[2]);
     },
     music: (m, v, seed) => audio && audio.music(m, v, seed),
+    bed: (s, r, v) => audio && audio.bed(s, r, v),
     sfx: (...a) => audio && audio.sfx(...a),
     voice: (...a) => audio && audio.voice(...a),
     voiceTracks: voice || [],

@@ -13,6 +13,8 @@ export const VOICE_NAMES = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda"
 export const LAYER_TYPES = ["title", "text", "bullets", "stat", "chips", "bars", "columns", "line", "donut", "steps", "compare", "quote", "timeline", "icons", "photo", "spacer"];
 /** pictures found on the web before rendering: query -> { bmp, credit } */
 export const PHOTOS = new Map();
+/** free-licence music found online before rendering: query -> { samples, rate, credit } */
+export const BEDS = new Map();
 export { ICON_NAMES, BG_KINDS, PARTICLE_KINDS, ILLUSTRATION_NAMES };
 
 const BLOCKED = /\b(Android|__native|fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|indexedDB|document|window|globalThis|navigator|eval|importScripts|postMessage|__proto__)\b|\.\s*constructor\b|\[\s*['"]constructor|\bFunction\s*\(|\bimport\s*\(|\bsetTimeout\b|\bsetInterval\b|\brequestAnimationFrame\b/;
@@ -158,7 +160,7 @@ export function normalize(raw, W, H, duration) {
     pal,
     duration: dur,
     scenes,
-    music: { mood: pick(sb.music && sb.music.mood, MOODS, "calm"), volume: num(sb.music && sb.music.volume, 0.5, 0, 1) },
+    music: { mood: pick(sb.music && sb.music.mood, MOODS, "calm"), volume: num(sb.music && sb.music.volume, 0.5, 0, 1), search: str(sb.music && sb.music.search, 60) },
     progress: sb.progress !== false && scenes.length > 2,
     voice: { enabled: !!(sb.voice && sb.voice.enabled), voice: pick(sb.voice && sb.voice.voice, ["female", "male"], "female"), name: pick(sb.voice && sb.voice.name, VOICE_NAMES, ""), lang: str(sb.voice && sb.voice.lang, 12) || "en", style: str(sb.voice && sb.voice.style, 80) },
     look: { grade: pick(sb.look && sb.look.grade, ["none", "warm", "cool", "noir", "film"], "none"), grain: num(sb.look && sb.look.grain, 0, 0, 1) },
@@ -799,8 +801,10 @@ export function play(api, scene, camera, THREE, raw) {
   camera.lookAt(0, 0, 0);
   scene.background = new THREE.Color(S.pal.bg);
   if (S.music.mood === "none") api.music("calm", 0);
+  const bed = S.music.search && BEDS.get(S.music.search);
   if (S.music.mood !== "none" && !S.still) {
-    api.music(S.music.mood, S.music.volume, seedOf(raw));
+    if (bed && api.bed) api.bed(bed.samples, bed.rate, S.music.volume); // real free-licence music found online
+    else api.music(S.music.mood, S.music.volume, seedOf(raw));
     scheduleFoley(api, S);
   }
   // spoken narration, recorded before rendering; each clip starts just after its scene begins

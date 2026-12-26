@@ -5,7 +5,7 @@ import { think, classify, extractConstraints } from "./brain.js";
 import { FRAMES, parseFrame } from "./frames.js";
 import { recordVoiceover, recordLines, retimeToVoice } from "./voice.js";
 import { MODE_HINT } from "./scenePrompt.js";
-import { fetchPhotos } from "./media.js";
+import { fetchPhotos, fetchMusic } from "./media.js";
 import { renderImage, renderVideo, videoSupported, inspectScene3d } from "./engine.js";
 import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS, APP_VERSION } from "./config.js";
 import { icon } from "./icons.js";
@@ -1058,6 +1058,9 @@ async function send(text, mode) {
         try {
           const n = await fetchPhotos(scene.data, { onStatus: (q) => setWork("Finding a picture of " + q.slice(0, 30), null) });
           if (n) db.logEvent(S.user.phone, "Photos found: " + n, "info");
+          const mc = await fetchMusic(scene.data, { onStatus: (q) => setWork("Finding " + q.slice(0, 30) + " music", null) });
+          if (mc) out.text = (out.text ? out.text + "\n\n" : "") + mc;
+          if (scene.data.music && scene.data.music.search) db.logEvent(S.user.phone, mc ? "Music found: " + mc : "Music: none found, built-in tune used", "info");
         } catch (e) { /* no pictures, the scenes still work */ }
       }
       // spoken narration, recorded before rendering (Gemini voice first, the phone's own voice as backup)

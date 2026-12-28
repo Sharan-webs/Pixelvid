@@ -63,7 +63,7 @@ function show(name) {
   }
   screens[name].classList.add("on");
   S.screen = name;
-  const bg = ["welcome", "auth", "logs", "profile", "perms"].includes(name);
+  const bg = ["beta", "welcome", "auth", "logs", "profile", "perms"].includes(name);
   document.body.classList.toggle("bg-on", bg);
   if (bg && !terrainStop) terrainStop = startTerrain($("#bgcanvas"));
   if (!bg && terrainStop) {
@@ -124,6 +124,24 @@ function buildWelcome() {
   $("#accept", el).onclick = () => {
     localStorage.setItem("px_terms", "1");
     show("auth");
+  };
+}
+
+// ------------------------------------------------------------------ beta ---
+// Shown once on a first install, before the welcome page. One page, no scrolling.
+function buildBeta() {
+  const el = mount("beta", "beta", `
+    <div class="beta-in">
+      <div class="caution"><i class="ring"></i><i class="ring r2"></i>${icon("alert")}</div>
+      <p class="w-kicker">Please read</p>
+      <h1 class="beta-title">This app is in beta</h1>
+      <p class="beta-text">PixelX Motion Lab is still in its beta version, so you may run into bugs, and some generations may be interrupted.</p>
+      <p class="beta-text">Please send your bug reports and feedback from <b>Settings</b>. They help us improve the app.</p>
+    </div>
+    <div class="w-foot"><button class="btn primary" id="betaGo">Continue</button></div>`);
+  $("#betaGo", el).onclick = () => {
+    try { localStorage.setItem("px_beta", "1"); } catch (e) { /* ignore */ }
+    show("welcome");
   };
 }
 
@@ -345,7 +363,8 @@ async function afterSplash() {
     }
     if (u) { S.user = u; return enterApp(); }
   }
-  show(localStorage.getItem("px_terms") ? "auth" : "welcome");
+  const first = !localStorage.getItem("px_terms");
+  show(first ? (localStorage.getItem("px_beta") ? "welcome" : "beta") : "auth");
 }
 
 function enterApp() {
@@ -470,7 +489,8 @@ function openModal({ title, text, input, dismissible = true, buttons = [], onClo
   box.append(h("h3", {}, title));
   if (text) box.append(h("p", {}, text));
   let field;
-  if (input) { field = h("input", { class: "field", type: "text", maxlength: "40", placeholder: input.placeholder || "", value: input.value || "" }); box.append(field); }
+  if (input && input.multiline) { field = h("textarea", { class: "field area", maxlength: "700", rows: "5", placeholder: input.placeholder || "" }); box.append(field); }
+  else if (input) { field = h("input", { class: "field", type: "text", maxlength: "40", placeholder: input.placeholder || "", value: input.value || "" }); box.append(field); }
   if (buttons.length) {
     const row = h("div", { class: "btns" });
     buttons.forEach((b) => row.append(h("button", { class: "btn " + (b.danger ? "danger" : b.primary ? "primary" : "ghost"), onclick: () => { const keep = b.onClick && b.onClick(field ? field.value : ""); if (!b.keepOpen && keep !== false) close(); } }, b.label)));
@@ -578,11 +598,33 @@ function renderSettings() {
 
     h("div", { class: "set-sec" }, "Support"),
     h("div", { class: "set-group" },
+      setRow("chat", "Send feedback", "Report a bug or share an idea", sendFeedback),
       setRow("camera", "Contact admin", "@_sharan.in on Instagram", () => native.openLink(ADMIN_INSTAGRAM), { right: "open" })),
 
     h("div", { class: "set-foot" }, "PixelX Motion Lab \u00B7 v" + APP_VERSION));
   settingsEl.append(body);
   body.scrollTop = keep;
+}
+
+function sendFeedback() {
+  openModal({
+    title: "Send feedback",
+    text: "Tell us about a bug or share an idea. If it is a bug, please say what you were doing when it happened.",
+    input: { multiline: true, placeholder: "Write your message here" },
+    buttons: [
+      { label: "Cancel" },
+      { label: "Send", primary: true, onClick: (v) => {
+        const text = String(v || "").trim();
+        if (text.length < 5) { toast("Please write a little more"); return false; }
+        const last = Number(localStorage.getItem("px_fb_at") || 0);
+        if (Date.now() - last < 20000) { toast("Please wait a few seconds before sending again"); return false; }
+        try { localStorage.setItem("px_fb_at", String(Date.now())); } catch (e) { /* ignore */ }
+        db.addFeedback({ uid: S.user && S.user.phone, username: S.user && S.user.name, text, version: APP_VERSION })
+          .then(() => toast("Thank you. Your feedback was sent."))
+          .catch(() => toast("Could not send. Check your internet and try again."));
+      } },
+    ],
+  });
 }
 
 function changeName() {
@@ -956,12 +998,24 @@ function askFrame(kind) {
   });
 }
 
+// a faint watermark line under the progress steps; the two messages swap every 5 seconds
+const TIPS = ["You can keep using PixelX Motion Lab while it generates.", "This app is in beta, so errors may appear. Please report them in Settings."];
+function tipsBox() {
+  const box = h("div", { class: "tips" }, ...TIPS.map((t, i) => h("span", { class: i === 0 ? "on" : "" }, t)));
+  let n = 0;
+  const timer = setInterval(() => {
+    if (!box.isConnected) { clearInterval(timer); return; }
+    n = (n + 1) % TIPS.length;
+    Array.from(box.children).forEach((c, i) => c.classList.toggle("on", i === n));
+  }, 5000);
+  return box;
+}
 function makeWork(chatId) {
   const el = h("div", { class: "work" },
     ambientLayers(),
     h("div", { class: "wb" },
       h("ul", { class: "steps" }, h("li", { class: "now wait" }, h("i"), h("span", {}))),
-      h("div", { class: "note" }, "You can keep using PixelX Motion Lab while this runs.")));
+      tipsBox()));
   return { chatId, el, cur: "", labels: {} };
 }
 // every status line is written by the AI; each new one is added under the animation and the earlier ones tick off
@@ -979,6 +1033,7 @@ function setWork(phase, pct) {
   }
   const em = $("em", li);
   if (em) em.textContent = pct == null ? "" : Math.round(pct * 100) + "%";
+  if (pct == null) native.renderProgress(0, phase); // the notification shows the same step names
   stick();
 }
 function showAmbient() { if (S.work) S.work.el.classList.add("big"); }
@@ -1017,7 +1072,7 @@ async function send(text, mode) {
   renderChat(true);
   paintComposer();
   const promptId = await db.addPrompt({ uid: S.user.phone, username: S.user.name, text: text.slice(0, 1000), kind: mode, result: "pending" }).catch(() => null);
-  let rendering = false;
+  let rendering = false, alive = false;
   try {
     let provider = "";
     const usage = (r) => { provider = r.provider || provider; db.trackUsage(r.provider, r.tokens).catch(() => {}); };
@@ -1029,6 +1084,8 @@ async function send(text, mode) {
       frame = await askFrame(mode);
       if (!frame) { S.work = null; return; }
     }
+    // from here the phone keeps the app running in the background (notification) until the result is saved
+    native.renderStart(); alive = true; creatingNow = true;
     const framed = frame ? text + `\n[Frame: ${frame}]` : text;
     const convo = buildHistory(chat, mode, framed);
     const out = await think({
@@ -1098,7 +1155,6 @@ async function send(text, mode) {
           break;
         } catch (e) {
           rendering = false;
-          native.renderEnd();
           db.logEvent(S.user.phone, "Render: " + e.message);
           attempts++;
           if (attempts >= 3) throw new Error("I could not finish that scene. Try a simpler idea.");
@@ -1115,18 +1171,25 @@ async function send(text, mode) {
     S.work = null;
     await addMsg(chat, { id: uid(), role: "assistant", text: final.text, media: final.media || null, t: Date.now() });
   } catch (e) {
-    if (rendering) native.renderEnd();
     const msg = e.code === "no_model" || e.code === "all_failed" ? "The AI is busy right now. Please try again in a moment." : e.message || "Something went wrong.";
     db.logEvent(S.user.phone, "Send: " + (e.message || e));
     if (promptId) db.patchPrompt(promptId, { result: "error" }).catch(() => {});
     S.work = null;
     await addMsg(chat, { id: uid(), role: "assistant", text: msg, error: true, t: Date.now() });
   } finally {
+    if (alive) native.renderEnd();
+    creatingNow = false;
     S.work = null;
     renderChat(false);
     paintComposer();
   }
 }
+
+// if the screen goes away while a creation runs, note it in the logs (helps find out why a job stopped)
+let creatingNow = false;
+document.addEventListener("visibilitychange", () => {
+  if (creatingNow && S.user) db.logEvent(S.user.phone, "App " + (document.hidden ? "went to background" : "came back") + " while creating: " + ((S.work && S.work.cur) || "starting"), "info");
+});
 
 async function renderScene(p) {
   const isVideo = p.type === "video";
@@ -1160,7 +1223,7 @@ async function renderScene(p) {
 
 // ================================================================== init ===
 function init() {
-  buildSplash(); buildWelcome(); buildAuth(); buildLogs(); buildProfile(); buildPerms(); buildHome();
+  buildSplash(); buildBeta(); buildWelcome(); buildAuth(); buildLogs(); buildProfile(); buildPerms(); buildHome();
   buildDrawer(); buildModal(); buildLock(); buildSettings();
   window.addEventListener("offline", () => toast("You are offline"));
   startListeners();

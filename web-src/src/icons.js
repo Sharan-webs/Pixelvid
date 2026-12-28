@@ -24,6 +24,7 @@ const P = {
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/>',
   chevron: '<path d="M9 5l7 7-7 7"/>',
   camera: '<rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.6"/><circle cx="16.8" cy="7.2" r=".6"/>',
+  alert: '<path d="M12 3.8l9 15.7H3z"/><path d="M12 10v4.2M12 17h.01"/>',
   pencil: '<path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 2.8 2.8L7.8 19z"/><path d="M14.5 6.5l3 3"/>',
 };
 export function icon(name, cls = "") {

@@ -106,6 +106,10 @@ export const patchPrompt = (id, patch) => updateDoc(doc(db, "prompts", id), clea
 export const logEvent = (uid, message, level = "error") =>
   addDoc(collection(db, "logs"), { uid: uid || "", message: String(message).slice(0, 400), level, createdAt: Date.now() }).catch(() => {});
 
+/** A bug report or feedback written by a person in Settings; the admin site lists them. */
+export const addFeedback = (f) =>
+  addDoc(collection(db, "feedback"), { uid: f.uid || "", username: String(f.username || "").slice(0, 40), text: String(f.text || "").slice(0, 1200), version: f.version || "", createdAt: Date.now() });
+
 // ---- credits & usage -----------------------------------------------------
 export function charge(cost) {
   const ref = doc(db, "settings", "credits");

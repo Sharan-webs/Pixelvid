@@ -166,7 +166,25 @@ class MainActivity : AppCompatActivity() {
         pushPermissions()
     }
 
-    // The WebView is intentionally NOT paused in onPause/onStop so that rendering can continue.
+    // The WebView is intentionally NOT paused when the app goes to the background, so that creating can continue.
+    // Both calls below make sure Android's web engine keeps running its scripts while the screen is away.
+    override fun onPause() {
+        super.onPause()
+        keepWebRunning()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        keepWebRunning()
+    }
+
+    private fun keepWebRunning() {
+        try {
+            webView.onResume()
+            webView.resumeTimers()
+        } catch (_: Exception) {
+        }
+    }
 
     override fun onDestroy() {
         RenderService.stop(this)

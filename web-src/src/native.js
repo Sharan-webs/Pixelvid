@@ -121,9 +121,12 @@ export function ttsSynthesize(text, lang, rate) {
   });
 }
 
-export const renderStart = () => A && A.renderStart();
-export const renderProgress = (p, phase) => A && A.renderProgress(Math.round(p), phase || "");
-export const renderEnd = () => A && A.renderEnd();
+// One background "hold" per running job. The phone's background service starts with the first hold and stops after the last one is released,
+// so it stays on from the moment a creation starts (thinking, voice, music, rendering) until the result is saved.
+let holds = 0;
+export const renderStart = () => { holds++; if (holds === 1 && A) A.renderStart(); };
+export const renderProgress = (p, phase) => A && holds > 0 && A.renderProgress(Math.round(p), phase || "");
+export const renderEnd = () => { if (holds <= 0) return; holds--; if (holds === 0 && A) A.renderEnd(); };
 export const exitApp = () => {
   if (A) A.exitApp();
   else window.close();
@@ -153,6 +156,8 @@ function u8ToB64(u8) {
   return btoa(s);
 }
 
+const yieldFast = () => new Promise((res) => { const c = new MessageChannel(); c.port1.onmessage = () => res(); c.port2.postMessage(0); });
+
 /** Saves a Blob to the app's storage (and the phone gallery). Returns {url, gallery}. */
 export async function saveMedia(name, mime, blob, toGallery = true) {
   if (!A) {
@@ -163,7 +168,7 @@ export async function saveMedia(name, mime, blob, toGallery = true) {
   const CH = 3 * 256 * 1024; // multiple of 3 so base64 chunks join cleanly
   for (let o = 0; o < buf.length; o += CH) {
     A.appendMedia(name, u8ToB64(buf.subarray(o, o + CH)));
-    await new Promise((r) => setTimeout(r, 0));
+    await yieldFast(); // not setTimeout: a hidden page runs timers only once a second
   }
   return JSON.parse(A.finishMedia(name, mime, toGallery));
 }

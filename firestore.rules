@@ -35,6 +35,10 @@ service cloud.firestore {
     match /notices/{id} {
       allow read, write: if true;
     }
+    match /feedback/{id} {
+      allow read, create, delete: if true;
+      allow update: if false;
+    }
 
     match /{document=**} {
       allow read, write: if false;

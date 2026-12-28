@@ -34,7 +34,7 @@ class RenderService : Service() {
         if (wakeLock == null) {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pixelX:render").apply {
-                acquire(15 * 60 * 1000L)
+                acquire(45 * 60 * 1000L)
             }
         }
         return START_NOT_STICKY
@@ -51,7 +51,7 @@ class RenderService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Video creation", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "Creating", NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
@@ -63,7 +63,7 @@ class RenderService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_render)
-            .setContentTitle("pixelX is creating your video")
+            .setContentTitle("PixelX Motion Lab is working on your creation")
             .setContentText(if (percent > 0) "$phase  $percent%" else phase)
             .setProgress(100, percent, percent <= 0)
             .setOngoing(true)

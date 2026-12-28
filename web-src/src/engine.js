@@ -24,6 +24,11 @@ const AUDIO_CODECS = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mc = new MessageChannel();
+// waits until the encoder has taken a frame from its queue; uses the encoder's own event so a hidden page (timers run once a second) is not slowed
+const waitQueue = (enc) => new Promise((res) => {
+  if ("ondequeue" in enc) { enc.ondequeue = () => { enc.ondequeue = null; res(); }; setTimeout(res, 250); }
+  else setTimeout(res, 3);
+});
 const yieldNow = () =>
   new Promise((res) => {
     mc.port1.onmessage = () => res();
@@ -745,7 +750,7 @@ export async function renderVideo({ code, data, voice, duration = 10, orientatio
       const frame = new VideoFrame(stage.canvas, { timestamp: Math.round((i * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
       venc.encode(frame, { keyFrame: i % (FPS * 2) === 0 });
       frame.close();
-      while (venc.encodeQueueSize > 8) await sleep(3);
+      while (venc.encodeQueueSize > 8) await waitQueue(venc);
       if (i % 3 === 0) {
         report(0.06 + 0.84 * ((i + 1) / total), "Rendering");
         await yieldNow();

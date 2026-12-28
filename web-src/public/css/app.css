@@ -388,3 +388,52 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 @keyframes cautionShake { 0%, 55%, 100% { transform: rotate(0); } 62% { transform: rotate(-9deg); } 70% { transform: rotate(8deg); } 78% { transform: rotate(-6deg); } 86% { transform: rotate(4deg); } 93% { transform: rotate(-2deg); } }
 @media (prefers-reduced-motion: reduce) { .caution svg, .caution .ring { animation: none; } }
 .beta .w-kicker { margin: 0 0 6px; font-size: 13px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: #ffc247; }
+
+/* ---- beta mark under the fog animation ---- */
+.work .beta-mark { display: block; text-align: center; margin: 0; padding: 7px 0 0; font-size: 9px; font-weight: 700; letter-spacing: 0.34em; padding-left: 0.34em; color: var(--dim); opacity: 0; transition: opacity 0.6s ease 0.4s; }
+.work.big .beta-mark { opacity: 0.55; }
+
+/* ---- message waiting in line ---- */
+.queued { margin: 6px 4px 10px 8px; font-size: 12.5px; color: var(--dim); display: flex; align-items: center; gap: 8px; }
+.queued::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); opacity: 0.7; animation: qpulse 1.4s ease-in-out infinite; }
+@keyframes qpulse { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 0.9; transform: scale(1.1); } }
+
+/* ---- Settings > AI ---- */
+.ai-sec .set-group { overflow: hidden; }
+.ai-opt { display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px; text-align: left; border-top: 1px solid var(--line); transition: background 0.2s; }
+.ai-opt:first-child { border-top: 0; }
+.ai-opt:active { background: var(--card-2); }
+.ai-opt .rt { flex: 1; min-width: 0; }
+.ai-opt .rt b, .prov .rt b { display: block; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+.ai-opt .rt small, .prov .rt small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--mute); font-weight: 500; line-height: 1.4; }
+.gdot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--line-2); flex: none; margin: 0 4px; transition: background 0.3s, border-color 0.3s, box-shadow 0.3s; }
+.ai-opt.on .gdot { background: #3ddc84; border-color: #3ddc84; box-shadow: 0 0 0 4px rgba(61, 220, 132, 0.18), 0 0 14px rgba(61, 220, 132, 0.55); }
+.xp { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.38s var(--ease); }
+.xp.open { grid-template-rows: 1fr; }
+.xp-in { min-height: 0; overflow: hidden; }
+.ai-sec > .set-group > .xp > .xp-in { background: rgba(255,255,255,0.02); border-top: 1px solid var(--line); }
+.ai-lbl { padding: 14px 18px 6px; font-size: 12px; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; color: var(--mute); }
+.pwrap { border-top: 1px solid var(--line); }
+.pwrap:first-of-type { border-top: 0; }
+.prov { display: flex; align-items: center; gap: 10px; width: 100%; padding: 13px 18px; text-align: left; }
+.prov .rt { flex: 1; min-width: 0; }
+.prov .tag { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px; }
+.prov .tag:empty { display: none; }
+.prov .tag.sv { color: var(--mute); background: var(--card-2); }
+.prov .tag.act { color: #3ddc84; background: rgba(61, 220, 132, 0.12); }
+.prov .chv { width: 8px; height: 8px; border-right: 2px solid var(--mute); border-bottom: 2px solid var(--mute); transform: rotate(45deg); margin: 0 4px 3px 2px; transition: transform 0.3s var(--ease); }
+.pwrap.sel .chv { transform: rotate(-135deg); margin-bottom: -3px; }
+.pbody { padding: 0 18px; }
+.xp.open > .pbody { padding-bottom: 16px; }
+.pnote { margin: 0 0 4px; font-size: 12.5px; line-height: 1.5; color: var(--mute); }
+.psite { margin: 0 0 12px; font-size: 12px; color: var(--dim); }
+.pbody .field { width: 100%; height: 50px; font-size: 14.5px; }
+.perr { margin: 8px 2px 0; font-size: 12.5px; color: #ff7a7a; min-height: 0; }
+.perr:empty { display: none; }
+.brow { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.btn.sm { height: 44px; width: auto; padding: 0 22px; font-size: 14.5px; flex: none; }
+.btn.sm.danger { color: #ff7a7a; }
+.lnk { font-size: 14px; font-weight: 600; color: var(--mute); padding: 10px 6px; }
+.maskv { font-family: ui-monospace, Menlo, monospace; font-size: 14px; letter-spacing: 0.04em; padding: 13px 14px; border-radius: 14px; background: var(--card-2); color: var(--text); word-break: break-all; }
+.xp > .xp-in { visibility: hidden; transition: visibility 0s linear 0.38s; }
+.xp.open > .xp-in { visibility: visible; transition-delay: 0s; }

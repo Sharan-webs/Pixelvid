@@ -652,6 +652,17 @@ function drawScene(ctx, S, sc, W, H, t, tg, ts) {
       ctx.restore();
     }
   });
+  // the scene's own drawing goes behind the text, so a glow or shape can never cover words
+  if (sc.custom && !sc._bad) {
+    if (sc._fn === undefined) sc._fn = compileCustom(sc.custom);
+    if (!sc._fn) sc._bad = true;
+    else {
+      ctx.save();
+      try { sc._fn(ctx, W, H, ts, L.u, L.pal); } catch (e) { sc._bad = true; }
+      ctx.restore();
+    }
+  }
+  adaptInk(ctx, sc, W, H, ts, pos, L);
   sc.layers.forEach((l, i) => {
     const tl = ts - l.delay;
     if (tl <= 0 && !S.still) return;
@@ -671,15 +682,38 @@ function drawScene(ctx, S, sc, W, H, t, tg, ts) {
     COMP[l.type].d(ctx, l, p.x, p.y, p.w, t2, L);
     ctx.restore();
   });
-  if (sc.custom && !sc._bad) {
-    if (sc._fn === undefined) sc._fn = compileCustom(sc.custom);
-    if (!sc._fn) sc._bad = true;
-    else {
-      ctx.save();
-      try { sc._fn(ctx, W, H, ts, L.u, L.pal); } catch (e) { sc._bad = true; }
-      ctx.restore();
+}
+
+// Text colour follows what is really behind the text (the background, pictures, glows). On a light picture the words turn dark,
+// on a dark one they turn light. It looks at a few points a few times a second, and only changes when the background really changed.
+function adaptInk(ctx, sc, W, H, ts, pos, L) {
+  if (!pos.length) return;
+  if (sc._inkT !== undefined && ts >= sc._inkT && ts - sc._inkT < 1.2) return;
+  if (sc.tin > 0 && ts < sc.tin + 0.05) return; // during a transition the frame still holds the old scene
+  sc._inkT = ts;
+  let bgL = 0, n = 0;
+  try {
+    const x0 = pos[0].x, w = pos[0].w, y0 = pos[0].y, last = pos[pos.length - 1], y1 = last.y + last.h;
+    for (let iy = 0; iy < 3; iy++) {
+      for (let ix = 0; ix < 3; ix++) {
+        const px = Math.round(clamp(x0 + w * (0.1 + 0.4 * ix), 0, W - 1)), py = Math.round(clamp(y0 + (y1 - y0) * (0.1 + 0.4 * iy), 0, H - 1));
+        const d = ctx.getImageData(px, py, 1, 1).data;
+        bgL += lum("#" + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, "0")).join(""));
+        n++;
+      }
     }
-  }
+  } catch (e) { return; }
+  bgL /= n;
+  if (sc._bgL !== undefined && Math.abs(bgL - sc._bgL) < 0.1) return;
+  sc._bgL = bgL;
+  const base = sc._base || (sc._base = { ink: L.pal.ink, mute: L.pal.mute, accent: L.pal.accent, accent2: L.pal.accent2 });
+  const cr = (c) => { const a = lum(c) + 0.05, b = bgL + 0.05; return a > b ? a / b : b / a; };
+  const toward = bgL > 0.4 ? "#0b0e14" : "#ffffff";
+  const fix = (c, min) => { if (cr(c) >= min) return c; for (let k = 0.3; k <= 1.001; k += 0.1) { const o = mix(c, toward, k); if (cr(o) >= min) return o; } return toward; };
+  L.pal.ink = cr(base.ink) >= 4.5 ? base.ink : bgL > 0.4 ? "#12151c" : "#f5f7fb";
+  L.pal.mute = fix(base.mute, 3.2);
+  L.pal.accent = fix(base.accent, 3);
+  L.pal.accent2 = fix(base.accent2, 3);
 }
 
 function applyLook(ctx, look, W, H, t) {

@@ -1,6 +1,7 @@
 import * as native from "./native.js";
 import * as db from "./db.js";
-import { anyModelAvailable } from "./ai.js";
+import { anyModelAvailable, customActive } from "./ai.js";
+import { buildAiSection, applyAi, aiProblem, usingCustom, voiceKeyOverride } from "./aisettings.js";
 import { think, classify, extractConstraints } from "./brain.js";
 import { FRAMES, parseFrame } from "./frames.js";
 import { recordVoiceover, recordLines, retimeToVoice } from "./voice.js";
@@ -9,12 +10,14 @@ import { fetchPhotos, fetchMusic } from "./media.js";
 import { renderImage, renderVideo, videoSupported, inspectScene3d } from "./engine.js";
 import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS, APP_VERSION } from "./config.js";
 import { icon } from "./icons.js";
+applyAi(); // use the person's own API from the start if they chose one
 import { startTerrain } from "./bg.js";
 import { $, $$, h, fmt, relTime, toast, sleep, uid } from "./ui.js";
 
 const app = document.getElementById("app");
 
 const S = {
+  queue: [],
   screen: "",
   splashDone: false,
   user: null,
@@ -385,9 +388,10 @@ function blockReason() {
   if (!S.splashDone) return null;
   if (S.user && S.user.banned) return "banned";
   if (!(S.ready.api && S.ready.app && S.ready.credits)) return null;
-  if (!anyModelAvailable(S.api)) return "models";
+  const own = usingCustom(); // the person's own API: the app's AI and daily credits do not apply
+  if (!own && !anyModelAvailable(S.api)) return "models";
   if ((S.appCfg.restrictedUntil || 0) > Date.now()) return "restricted";
-  if (remaining() <= 0) return "credits";
+  if (!own && remaining() <= 0) return "credits";
   return null;
 }
 
@@ -591,6 +595,9 @@ function renderSettings() {
     h("div", { class: "set-group" },
       setRow("user", "Username", nameChangesLeft() + " of " + NAME_CHANGES_PER_MONTH + " changes left this month", changeName, { value: name, right: "pencil" })),
 
+    h("div", { class: "set-sec" }, "AI"),
+    aiSection().el,
+
     h("div", { class: "set-sec" }, "Data and storage"),
     h("div", { class: "set-group" },
       setRow("refresh", "Refresh app", "Clear cache and temporary files to keep it fast", refreshApp),
@@ -604,6 +611,13 @@ function renderSettings() {
     h("div", { class: "set-foot" }, "PixelX Motion Lab \u00B7 v" + APP_VERSION));
   settingsEl.append(body);
   body.scrollTop = keep;
+}
+
+let aiSec = null;
+function aiSection() {
+  if (!aiSec) aiSec = buildAiSection({ closeSettings: () => closeSettings(), onChange: () => evaluate() });
+  aiSec.paint();
+  return aiSec;
 }
 
 function sendFeedback() {
@@ -733,17 +747,35 @@ function paintComposer() {
   const inp = $("#inp");
   if (!inp) return;
   const busy = !!S.work;
-  $("#btnSend").disabled = busy || !inp.value.trim() || !!lockReason;
-  inp.placeholder = busy ? "Working on it..." : "Describe a video, a picture, or ask anything";
+  $("#btnSend").disabled = !inp.value.trim() || !!lockReason;
+  inp.placeholder = busy ? "Working on it. You can still send a message" : "Describe a video, a picture, or ask anything";
 }
 function onSend() {
   const inp = $("#inp");
   const text = inp.value.trim();
-  if (!text || S.work || lockReason) return;
+  if (!text || lockReason) return;
+  const problem = aiProblem();
+  if (problem) { toast(problem); return; }
   inp.value = ""; inp.style.height = "42px";
   const mode = S.mode;
   S.mode = "auto"; paintChips();
+  if (S.work) { enqueue(text, mode); return; }
   send(text, mode);
+}
+
+// A creation is already running: the new message is saved in its chat right away and starts when the running one is finished.
+async function enqueue(text, mode) {
+  const chat = ensureChat(text);
+  const userMsg = { id: uid(), role: "user", text, t: Date.now() };
+  S.queue.push({ chat, userMsg, text, mode });
+  renderChat(true);
+  paintComposer();
+  await addMsg(chat, userMsg);
+}
+function runQueue() {
+  if (S.work) return;
+  const q = S.queue.shift();
+  if (q) setTimeout(() => { if (!S.work) send(q.text, q.mode, q); else S.queue.unshift(q); }, 350);
 }
 
 function startHome() {
@@ -829,10 +861,11 @@ function renderChat(forceBottom) {
   const near = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
   const chat = currentChat();
   const working = S.work && S.work.chatId === S.chatId;
+  const waiting = S.queue.some((q) => q.chat.id === S.chatId);
   if (S.work) S.work.el.remove();
   box.innerHTML = "";
   $("#hTitle").textContent = chat ? chat.title : "PixelX Motion Lab";
-  if ((!chat || !chat.messages || !chat.messages.length) && !working) {
+  if ((!chat || !chat.messages || !chat.messages.length) && !working && !waiting) {
     const name = S.user ? S.user.name : "";
     const empty = h("div", { class: "empty" },
       h("div", { class: "spark", html: icon("spark") }),
@@ -843,6 +876,7 @@ function renderChat(forceBottom) {
   } else {
     (chat ? chat.messages : []).forEach((m) => box.append(msgEl(m)));
     if (working) box.append(S.work.el);
+    S.queue.filter((q) => q.chat.id === S.chatId).forEach(() => box.append(h("div", { class: "queued" }, "Waiting for your other creation to finish...")));
   }
   box.dataset.stick = forceBottom || near ? "1" : "0";
   if (forceBottom || near) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; setTimeout(() => { box.scrollTop = box.scrollHeight; }, 350); });
@@ -1010,9 +1044,13 @@ function tipsBox() {
   }, 5000);
   return box;
 }
+// the voice always uses Gemini; with the person's own Gemini key it uses that key
+function voiceApi() { const k = voiceKeyOverride(); return k ? { ...S.api, geminiKey: k, geminiPaused: false } : S.api; }
+
 function makeWork(chatId) {
   const el = h("div", { class: "work" },
     ambientLayers(),
+    h("div", { class: "beta-mark" }, "BETA"),
     h("div", { class: "wb" },
       h("ul", { class: "steps" }, h("li", { class: "now wait" }, h("i"), h("span", {}))),
       tipsBox()));
@@ -1056,10 +1094,13 @@ function buildHistory(chat, mode, text) {
   return out;
 }
 
-async function send(text, mode) {
-  const chat = ensureChat(text);
-  const userMsg = { id: uid(), role: "user", text, t: Date.now() };
-  await addMsg(chat, userMsg);
+async function send(text, mode, queued) {
+  try { await sendNow(text, mode, queued); } finally { runQueue(); }
+}
+
+async function sendNow(text, mode, queued) {
+  const chat = queued ? queued.chat : ensureChat(text);
+  if (!queued) await addMsg(chat, { id: uid(), role: "user", text, t: Date.now() });
 
   if (CREATOR_RE.test(text)) {
     await addMsg(chat, { id: uid(), role: "assistant", text: CREATOR_REPLY, t: Date.now() });
@@ -1075,12 +1116,13 @@ async function send(text, mode) {
   let rendering = false, alive = false;
   try {
     let provider = "";
-    const usage = (r) => { provider = r.provider || provider; db.trackUsage(r.provider, r.tokens).catch(() => {}); };
+    const usage = (r) => { provider = r.provider || provider; if (!usingCustom()) db.trackUsage(r.provider, r.tokens).catch(() => {}); };
     // every picture or video starts by asking for its shape; the choice is final and the AI plans for it
     const wantsMedia = mode === "video" || mode === "image";
     let pre = null, frame = null;
     if (!wantsMedia) { pre = await classify(S.api, text, usage); if (pre) setWork(pre.label, null); }
     if (wantsMedia || (pre && pre.kind === "create")) {
+      if (S.chatId !== chat.id) { openChat(chat.id); toast("Choose a size to start your next creation"); }
       frame = await askFrame(mode);
       if (!frame) { S.work = null; return; }
     }
@@ -1125,7 +1167,7 @@ async function send(text, mode) {
       if (scene.type === "video" && scene.data && scene.data.voice && scene.data.voice.enabled) {
         setWork((out.labels && out.labels.voice) || "Recording the voice", null);
         try {
-          voice = await recordVoiceover(S.api, scene.data, { onStatus: (s) => setWork(s, null), onError: (e) => db.logEvent(S.user.phone, "Voice: " + e.message), onLog: (t) => db.logEvent(S.user.phone, t, "voice") });
+          voice = await recordVoiceover(voiceApi(), scene.data, { onStatus: (s) => setWork(s, null), onError: (e) => db.logEvent(S.user.phone, "Voice: " + e.message), onLog: (t) => db.logEvent(S.user.phone, t, "voice") });
         } catch (e) { voice = []; }
         if (!voice.length) toast("Voice-over was not available, so this video has music only");
         else {
@@ -1139,7 +1181,7 @@ async function send(text, mode) {
       if (scene.type === "video" && !scene.data && out.narration && out.narration.length) {
         setWork((out.labels && out.labels.voice) || "Recording the voice", null);
         try {
-          voice = await recordLines(S.api, out.narration, out.voice, { onStatus: (s) => setWork(s, null), onError: (e) => db.logEvent(S.user.phone, "Voice: " + e.message), onLog: (t) => db.logEvent(S.user.phone, t, "voice") });
+          voice = await recordLines(voiceApi(), out.narration, out.voice, { onStatus: (s) => setWork(s, null), onError: (e) => db.logEvent(S.user.phone, "Voice: " + e.message), onLog: (t) => db.logEvent(S.user.phone, t, "voice") });
         } catch (e) { voice = []; }
         if (!voice.length) toast("Voice-over was not available, so this video has music only");
         else if (!extractConstraints(text).duration && voice.end + 1.2 > (scene.duration || 10)) scene = { ...scene, duration: Math.min(180, Math.ceil(voice.end + 1.2)) };
@@ -1166,12 +1208,15 @@ async function send(text, mode) {
       final = { text: out.text || (media.type === "video" ? "Here is your video." : "Here is your image."), media };
     }
     const cost = final.media ? CREDIT_COST[final.media.type] : CREDIT_COST.chat;
-    db.charge(cost).catch(dbErr);
+    if (!usingCustom()) db.charge(cost).catch(dbErr);
     if (promptId) db.patchPrompt(promptId, { result: final.media ? final.media.type : "chat", provider }).catch(() => {});
     S.work = null;
     await addMsg(chat, { id: uid(), role: "assistant", text: final.text, media: final.media || null, t: Date.now() });
   } catch (e) {
-    const msg = e.code === "no_model" || e.code === "all_failed" ? "The AI is busy right now. Please try again in a moment." : e.message || "Something went wrong.";
+    const own = customActive();
+    const msg = own && (e.code === "all_failed" || e.code === "no_model")
+      ? "Your own API did not answer. " + String(e.message || "").replace(/^Error:\s*/, "").slice(0, 200) + " Please check your key in Settings > AI."
+      : e.code === "no_model" || e.code === "all_failed" ? "The AI is busy right now. Please try again in a moment." : e.message || "Something went wrong.";
     db.logEvent(S.user.phone, "Send: " + (e.message || e));
     if (promptId) db.patchPrompt(promptId, { result: "error" }).catch(() => {});
     S.work = null;

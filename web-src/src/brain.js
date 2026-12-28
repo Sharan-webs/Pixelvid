@@ -335,9 +335,9 @@ const lastUserWords = (convo, text) => {
 };
 
 /** An independent second reading of the request. Never throws; returns null when it cannot. */
-async function interpret(api, convo, text, onUsage) {
+async function interpret(api, convo, text, onUsage, memory = "") {
   try {
-    const r = await complete(api, [{ role: "system", content: CONTRACT_SYSTEM }, { role: "user", content: lastUserWords(convo, text) }], { maxTokens: 1800 });
+    const r = await complete(api, [{ role: "system", content: CONTRACT_SYSTEM }, { role: "user", content: lastUserWords(convo, text) + (memory ? "\n\n" + memory : "") }], { maxTokens: 1800 });
     if (onUsage) onUsage(r);
     const j = parseJson(r.text);
     return j && typeof j === "object" ? j : null;
@@ -406,12 +406,12 @@ const kitCode = "return api.kit.play(api, scene, camera, THREE, api.data);";
 /** One quick look at a message: { label, kind: "chat" | "create" } or null. The app uses it to ask for the frame size before a creation starts. */
 export const classify = (api, text, onUsage) => quickLabel(api, text, onUsage);
 
-export async function think({ api, convo, text, mode, facts = "", pre = null, onStatus = () => {}, onUsage, onError }) {
-  const base = [{ role: "system", content: directorSystem(facts) }, ...trimHistory(convo)];
+export async function think({ api, convo, text, mode, facts = "", memory = "", pre = null, onStatus = () => {}, onUsage, onError }) {
+  const base = [{ role: "system", content: directorSystem(facts) + (memory ? "\n\n" + memory : "") }, ...trimHistory(convo)];
   // a tiny parallel call names this exact message ("Reading your script", "Thinking it through", ...)
   let first = true;
   let contractP = null;
-  const startContract = () => { if (!contractP) contractP = interpret(api, convo, text, onUsage); };
+  const startContract = () => { if (!contractP) contractP = interpret(api, convo, text, onUsage, memory); };
   if (mode === "video" || mode === "image") startContract();
   const lab = (pre ? Promise.resolve(pre) : quickLabel(api, text, onUsage)).then((q) => { if (q && q.kind === "create") startContract(); if (q && first) onStatus(q.label, { kind: q.kind }); return q; });
   // for a creation, look things up online first and hand the extracts to the director as reference

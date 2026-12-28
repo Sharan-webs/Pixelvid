@@ -10,6 +10,7 @@ import { fetchPhotos, fetchMusic } from "./media.js";
 import { renderImage, renderVideo, videoSupported, inspectScene3d } from "./engine.js";
 import { CREDIT_COST, CREATOR_REPLY, HEARTBEAT_MS, APP_VERSION } from "./config.js";
 import { icon } from "./icons.js";
+import { learn, wantsMemory, memoryBlock, memoryText, memoryCount, clearMem } from "./memory.js";
 applyAi(); // use the person's own API from the start if they chose one
 import { startTerrain } from "./bg.js";
 import { $, $$, h, fmt, relTime, toast, sleep, uid } from "./ui.js";
@@ -121,7 +122,7 @@ function buildWelcome() {
     <div class="terms"><div class="terms-scroll">
       <h3>Terms of use, in short</h3>
       ${TERMS.map(([t, p]) => `<h4>${t}</h4><p>${p}</p>`).join("")}
-      <p class="fine">By continuing you confirm that you are 13 or older and that you accept these terms. PixelX Motion Lab is made by Dguix Developers.</p>
+      <p class="fine">By continuing you confirm that you are 13 or older and that you accept these terms. PixelX Motion Lab is made by Dodex Developers.</p>
     </div></div>
     <div class="w-foot"><button class="btn primary" id="accept">Accept and continue</button></div>`);
   $("#accept", el).onclick = () => {
@@ -605,6 +606,7 @@ function renderSettings() {
 
     h("div", { class: "set-sec" }, "Support"),
     h("div", { class: "set-group" },
+      setRow("pencil", "Saved memory", memoryCount(S.user.phone) ? memoryCount(S.user.phone) + " saved on this phone" : "Say \"remember ...\" in the chat", openMemory),
       setRow("chat", "Send feedback", "Report a bug or share an idea", sendFeedback),
       setRow("camera", "Contact admin", "@_sharan.in on Instagram", () => native.openLink(ADMIN_INSTAGRAM), { right: "open" })),
 
@@ -618,6 +620,23 @@ function aiSection() {
   if (!aiSec) aiSec = buildAiSection({ closeSettings: () => closeSettings(), onChange: () => evaluate() });
   aiSec.paint();
   return aiSec;
+}
+
+function prevUserText(chat) {
+  const u = ((chat && chat.messages) || []).filter((m) => m.role === "user");
+  return u.length > 1 ? u[u.length - 2].text : "";
+}
+
+function openMemory() {
+  const uid = S.user.phone;
+  openModal({
+    title: "Saved memory",
+    text: memoryText(uid),
+    buttons: [
+      { label: "Close" },
+      ...(memoryCount(uid) ? [{ label: "Clear all", danger: true, onClick: () => { clearMem(uid); toast("Memory cleared"); } }] : []),
+    ],
+  });
 }
 
 function sendFeedback() {
@@ -1116,6 +1135,11 @@ async function sendNow(text, mode, queued) {
   let rendering = false, alive = false;
   try {
     let provider = "";
+    // "remember ...", "save this prompt / style", "forget ...": update the memory first, so this very reply already sees it
+    const learnP = learn(S.api, S.user.phone, text, prevUserText(chat), (r) => { if (!usingCustom()) db.trackUsage(r.provider, r.tokens).catch(() => {}); }).catch(() => null);
+    let learned = await Promise.race([learnP, new Promise((res) => setTimeout(() => res(null), 600))]);
+    if (learned === null && wantsMemory(text)) { setWork("Saving to memory", null); learned = await learnP; }
+    if (learned && (learned.saved || learned.forgot)) toast(learned.saved ? "Saved to memory" : "Removed from memory");
     const usage = (r) => { provider = r.provider || provider; if (!usingCustom()) db.trackUsage(r.provider, r.tokens).catch(() => {}); };
     // every picture or video starts by asking for its shape; the choice is final and the AI plans for it
     const wantsMedia = mode === "video" || mode === "image";
@@ -1131,7 +1155,7 @@ async function sendNow(text, mode, queued) {
     const framed = frame ? text + `\n[Frame: ${frame}]` : text;
     const convo = buildHistory(chat, mode, framed);
     const out = await think({
-      api: S.api, convo, text: framed, mode, pre, facts: appFacts(),
+      api: S.api, convo, text: framed, mode, pre, facts: appFacts(), memory: memoryBlock(S.user.phone),
       onStatus: (s, info) => { setWork(s, null); if (info && info.kind === "create") showAmbient(); },
       onUsage: usage,
       onError: (e) => db.logEvent(S.user.phone, "AI: " + e.message),

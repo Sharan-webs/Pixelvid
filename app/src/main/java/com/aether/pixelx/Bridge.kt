@@ -38,7 +38,13 @@ class Bridge(private val activity: MainActivity, private val webView: WebView) {
 
     private val main = Handler(Looper.getMainLooper())
     private val mediaDir = File(activity.filesDir, "media").apply { mkdirs() }
-    private val allowedHosts = listOf("https://generativelanguage.googleapis.com/")
+    // the app's own Gemini, and the AI providers a person can choose in Settings > AI (Custom API)
+    private val allowedHosts = listOf(
+        "https://generativelanguage.googleapis.com/",
+        "https://api.groq.com/",
+        "https://api.openai.com/",
+        "https://openrouter.ai/"
+    )
 
     // ---------------------------------------------------------------- device
 

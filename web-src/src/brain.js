@@ -10,7 +10,7 @@
 //
 // The person's instructions always outrank the app's own taste (see skills.js: userFirst).
 import { complete } from "./ai.js";
-import { APP_NAME } from "./config.js";
+import { APP_NAME, CREATOR_REPLY } from "./config.js";
 import { skillsFor, SKILLS } from "./skills.js";
 import { STORYBOARD_DOC } from "./kitdoc.js";
 import { normalize } from "./kit.js";
@@ -406,7 +406,34 @@ const kitCode = "return api.kit.play(api, scene, camera, THREE, api.data);";
 /** One quick look at a message: { label, kind: "chat" | "create" } or null. The app uses it to ask for the frame size before a creation starts. */
 export const classify = (api, text, onUsage) => quickLabel(api, text, onUsage);
 
+const CHAT_RULES = `You are ${APP_NAME} AI, the friendly assistant inside ${APP_NAME}, an app that makes motion graphics films, presentation films and images from an idea. Chat naturally and briefly, in the same language as the person. Never mention which AI model or company powers you. If asked who made you, say: ${CREATOR_REPLY}
+If the person wants a video, an image, a slideshow or anything visual made (or sends a script to turn into a video), answer with exactly [[CREATE]] and nothing else.
+Reply with plain text only, no JSON.`;
+
+/** A short answer for plain chat. The full director prompt is large, so small free plans (like Groq's) cannot take it for a simple "Hi". */
+async function liteChat(api, convo, facts, memory, onUsage, onError) {
+  const sys = CHAT_RULES + "\n\n" + APP_GUIDE + (facts ? "\n\nLIVE FACTS (real time, exact)\n" + facts : "") + (memory ? "\n\n" + memory : "");
+  try {
+    const r = await complete(api, [{ role: "system", content: sys }, ...trimHistory(convo.slice(-8))], { maxTokens: 1200, onError });
+    if (onUsage) onUsage(r);
+    const t = String(r.text || "").trim();
+    return t || null;
+  } catch (e) {
+    if (e && (e.code === "no_model" || e.code === "all_failed")) throw e;
+    return null;
+  }
+}
+
 export async function think({ api, convo, text, mode, facts = "", memory = "", pre = null, onStatus = () => {}, onUsage, onError }) {
+  if (mode !== "video" && mode !== "image") {
+    const q0 = pre || (await quickLabel(api, text, onUsage));
+    if (q0 && q0.kind === "chat") {
+      if (!pre) onStatus(q0.label, { kind: "chat" });
+      const t = await liteChat(api, convo, facts, memory, onUsage, onError);
+      if (t && !/\[\[CREATE\]\]/.test(t)) return { kind: "chat", text: t };
+    }
+    pre = pre || q0;
+  }
   const base = [{ role: "system", content: directorSystem(facts) + (memory ? "\n\n" + memory : "") }, ...trimHistory(convo)];
   // a tiny parallel call names this exact message ("Reading your script", "Thinking it through", ...)
   let first = true;

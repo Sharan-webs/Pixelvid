@@ -151,10 +151,11 @@ export function normalize(raw, W, H, duration) {
     if (i < scenes.length - 1) scenes[i + 1].start = scenes[i].end;
     scenes[i].tin = i === 0 ? 0 : scenes[i].transition === "cut" ? 0 : Math.min(0.6, (scenes[i].end - scenes[i].start) * 0.4);
     // stagger anything without an explicit delay
-    let d = 0.35;
+    let d = i === 0 ? 0.08 : 0.25;
     scenes[i].layers.forEach((l) => {
-      if (l.delay < 0) { l.delay = d; d += l.type === "bullets" || l.type === "steps" ? 0.7 : 0.45; }
+      if (l.delay < 0) { l.delay = d; d += l.type === "bullets" || l.type === "steps" ? 0.6 : 0.35; }
     });
+    if (i === 0 && scenes[0].layers.length) { const f = scenes[0].layers[0]; if (f.delay > 0.15) f.delay = 0.15; } // the opening shows up with the music
   }
   return {
     pal,
@@ -670,8 +671,8 @@ function drawScene(ctx, S, sc, W, H, t, tg, ts) {
     const t2 = S.still ? 5 : tl;
     ctx.save();
     if (l.anim !== "none") {
-      const k = S.still ? 1 : eo(t2 / 0.65);
-      ctx.globalAlpha *= clamp(t2 / 0.5);
+      const k = S.still ? 1 : eo(t2 / 0.5);
+      ctx.globalAlpha *= clamp(t2 / 0.3);
       if (l.anim === "rise") ctx.translate(0, (1 - k) * L.u * 3.2);
       else if (l.anim === "slide") ctx.translate((1 - k) * -L.u * 7, 0);
       else if (l.anim === "pop") {

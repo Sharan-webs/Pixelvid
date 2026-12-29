@@ -1238,7 +1238,10 @@ async function sendNow(text, mode, queued) {
     await addMsg(chat, { id: uid(), role: "assistant", text: final.text, media: final.media || null, t: Date.now() });
   } catch (e) {
     const own = customActive();
-    const msg = own && (e.code === "all_failed" || e.code === "no_model")
+    const big = own && /\b413\b|too large|tokens per minute|\bTPM\b|\bITPM\b/i.test(String(e.message || ""));
+    const msg = big
+      ? "This is too big for your plan's token limit (Groq's free plan allows only about 8K tokens a minute). Chatting works, but making a video needs more. Please wait a minute and try again, or switch to Gemini or OpenRouter in Settings > AI."
+      : own && (e.code === "all_failed" || e.code === "no_model")
       ? "Your own API did not answer. " + String(e.message || "").replace(/^Error:\s*/, "").slice(0, 200) + " Please check your key in Settings > AI."
       : e.code === "no_model" || e.code === "all_failed" ? "The AI is busy right now. Please try again in a moment." : e.message || "Something went wrong.";
     db.logEvent(S.user.phone, "Send: " + (e.message || e));

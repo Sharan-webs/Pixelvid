@@ -8,13 +8,13 @@ const cooldown = {};
 
 // ---- the person's own API (Settings > AI > Custom API). All four speak the same chat format.
 // Every provider has built-in models, tried in this order; a model that is gone or limited is skipped for a while.
-// [model id, the most it may write in one reply]. Free plans and limits were checked in December 2026 and change often.
+// [model id, the most it may write in one reply]. Free plans and limits were checked on 29 Dec 2026 (Groq retired llama-3.1-8b-instant and llama-3.3-70b-versatile in Aug 2026) and change often.
 export const PROVIDERS = {
   groq: {
     name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", hint: "gsk_...", site: "console.groq.com/keys",
     sub: "Free models built in",
     note: "Groq's free plan has small limits, so long videos may need a paid plan.",
-    models: [["openai/gpt-oss-120b", 65000], ["openai/gpt-oss-20b", 65000], ["llama-3.3-70b-versatile", 32000], ["qwen/qwen3.8-27b", 16000], ["llama-3.1-8b-instant", 16000]],
+    models: [["openai/gpt-oss-120b", 65000], ["openai/gpt-oss-20b", 65000], ["qwen/qwen3.8-27b", 16000]],
   },
   gemini: {
     name: "Gemini", url: URL, hint: "AIza...", site: "aistudio.google.com/apikey",
@@ -33,7 +33,7 @@ export const PROVIDERS = {
     sub: "Free models built in",
     note: "Free models allow about 50 requests a day, or about 1000 a day after adding $10 of credit.",
     headers: { "X-Title": "PixelX Motion Lab" },
-    models: [["nvidia/nemotron-3-ultra-550b-a55b:free", 16000], ["z-ai/glm-5.3:free", 16000], ["google/gemma-4-26b-a4b-it:free", 16000], ["prime-intellect/intellect-4:free", 16000], ["openai/gpt-oss-120b:free", 16000], ["meta-llama/llama-3.3-70b-instruct:free", 16000], ["openrouter/free", 16000]],
+    models: [["nvidia/nemotron-3-ultra-550b-a55b:free", 16000], ["z-ai/glm-5.3:free", 16000], ["google/gemma-4-31b-it:free", 16000], ["google/gemma-4-26b-a4b-it:free", 16000], ["nvidia/nemotron-3.5-lightning:free", 16000], ["prime-intellect/intellect-4:free", 16000], ["openrouter/free", 16000]],
   },
 };
 let custom = null; // { prov, key } while the person uses their own API
@@ -100,7 +100,7 @@ async function callOne(T, entry, api, messages, maxTokens) {
     const d = String(detail);
     if (res.status === 429) cooldown[ck] = Date.now() + (/per.?day|daily/i.test(d) ? 30 * 60 * 1000 : 60 * 1000);
     else if (res.status === 401 || res.status === 403) cooldown[ck] = Date.now() + 5 * 60 * 1000;
-    else if (res.status === 404) cooldown[ck] = Date.now() + 30 * 60 * 1000; // this provider no longer has that model
+    else if (res.status === 404) cooldown[ck] = Date.now() + 24 * 60 * 60 * 1000; // this provider no longer has that model
     else cooldown[ck] = Date.now() + 15 * 1000;
     throw new AiError("http_" + res.status, `${T.label} ${res.status} (${model}): ${d.slice(0, 160)}`);
   }
